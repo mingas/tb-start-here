@@ -308,6 +308,24 @@
   + '.hp-week h3{font-family:var(--serif);font-weight:500;color:var(--accent);font-size:17px;margin:2px 0 3px}'
   + '.hp-week p{font-size:12.5px;color:var(--muted);margin:0}'
   + '.hp-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px;align-items:center}'
+  + '.hp-stage{background:var(--paper);border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:14px;padding:16px 20px}'
+  + '.hp-stage p{margin:0 0 10px;font-size:14px;line-height:1.6;color:var(--ink)}'
+  + '.hp-stage .lk{display:flex;flex-wrap:wrap;gap:8px 18px}'
+  + '.hp-stage .lk a{font-size:13px;font-weight:600;color:var(--accent);text-decoration:none;border-bottom:1.5px solid var(--gold-soft);padding-bottom:1px}'
+  + '.hp-stage .lk a:hover{border-color:var(--gold-d)}'
+  + '.hp-safe{margin-top:14px;background:#F3F6F9;border:1px solid #D9E2EC;border-radius:12px;padding:12px 16px;font-size:13px;line-height:1.55;color:var(--ink)}'
+  + '.hp-safe b{color:var(--accent)}'
+  + '.hp-skip{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);font-size:12px;color:var(--muted);line-height:1.5}'
+  + '.hp-skip a{color:var(--muted);font-weight:600;text-decoration:underline;text-underline-offset:2px}'
+  + '.hp-rcps{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}'
+  + '.hp-rcp{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff;text-decoration:none;color:var(--ink);transition:transform .15s,box-shadow .15s}'
+  + '.hp-rcp:hover{transform:translateY(-2px);box-shadow:0 12px 26px -16px rgba(20,35,60,.45)}'
+  + '.hp-rcp .ph{aspect-ratio:4/3;background:#F1ECE1;overflow:hidden}.hp-rcp .ph img{width:100%;height:100%;object-fit:cover;display:block;font-size:0}'
+  + '.hp-supp .top .hp-tier{white-space:nowrap;flex:none}'
+  + '.hp-rcp .tx{padding:11px 13px 13px}.hp-rcp .mt{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--gold-d);font-weight:700}'
+  + '.hp-rcp .nm{display:block;margin-top:4px;font-size:14px;font-weight:600;color:var(--accent);line-height:1.3}'
+  + '@media (max-width:767px){.hp-rcps{grid-template-columns:1fr}.hp-rcp{flex-direction:row}.hp-rcp .ph{width:108px;flex:none;aspect-ratio:auto;min-height:92px}}'
+  + '@media print{.hp-rcp .ph{display:none}}'
   + '.hp-disc{font-size:11.5px;color:var(--muted);margin-top:32px;padding-top:22px;border-top:1px solid var(--line);text-align:center;max-width:620px;margin-left:auto;margin-right:auto}'
   /* responsive */
   + '@media(max-width:680px){.hp-wrap{padding:0 16px}.hp-foods{grid-template-columns:1fr}.hp-row{grid-template-columns:1fr}.hp-mirror h1{font-size:23px}.hp-q h2{font-size:20px}}';
@@ -437,7 +455,31 @@
     setTimeout(function () { renderResult(saved); }, 650);
   }
 
-  function tierLabel(t) { return t === 'works' ? 'Works' : (t === 'some' ? 'Some effect' : 'Unproven'); }
+  function tierLabel(t) { return t === 'works' ? 'Good evidence' : (t === 'some' ? 'Some evidence' : 'Weak evidence'); }
+
+  /* Recipes come from a hidden Collection List on the page (#hp-rcp-src), so a
+     recipe published in the CMS reaches the plan with no code change. */
+  function readRecipes() {
+    var out = [], seen = {};
+    try {
+      var blocks = document.querySelectorAll('#hp-rcp-src, [data-hp-recipes]');
+      Array.prototype.forEach.call(blocks, function (block) {
+        Array.prototype.forEach.call(block.querySelectorAll('[data-f="slug"]'), function (slugEl) {
+          var rec = slugEl.parentNode; if (!rec) return;
+          function v(k) { var e = rec.querySelector('[data-f="' + k + '"]'); return e ? (e.textContent || '').trim() : ''; }
+          var slug = v('slug'); if (!slug || seen[slug] || !/^[a-z0-9-]+$/.test(slug)) return; seen[slug] = 1;
+          var img = rec.querySelector('[data-f="photo"]'), goals = [];
+          Array.prototype.forEach.call(rec.querySelectorAll('[data-g]'), function (g) {
+            if ((' ' + (g.className || '') + ' ').indexOf(' w-condition-invisible ') !== -1) return;
+            var n = g.getAttribute('data-g'); if (n) goals.push(n);
+          });
+          out.push({ slug: slug, name: v('name'), meal: v('meal'), time: v('time'), tags: v('tags'), goals: goals,
+            photo: img ? (img.getAttribute('src') || '') : '', alt: img ? (img.getAttribute('alt') || '') : '' });
+        });
+      });
+    } catch (e) {}
+    return out;
+  }
 
   function renderResult(saved) {
     var plan;
@@ -510,7 +552,7 @@
       + '<path d="M44 67 L60 49 L76 67" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>'
       + '<path d="M60 49 L60 74" stroke="#fff" stroke-width="5" stroke-linecap="round"/>'
       + '</svg>'
-      + '<span class="hp-tgfx-cap">Your result in minutes \u2014 free, no email.</span></div>'
+      + '<span class="hp-tgfx-cap">Your result in minutes. Free, no email.</span></div>'
       + '<a class="go" target="_blank" rel="noopener" href="' + esc(plan.tool.href) + '">Open the tool \u2192</a></div>';
 
     // supplements (clean aligned rows)
@@ -521,8 +563,12 @@
         + '<span class="hp-tier ' + esc(s.tier) + '">' + tierLabel(s.tier) + '</span></div>'
         + '<div class="links">' + why + buy + '</div></div>';
     }).join('');
+    var skip = (plan.supplementsSkip || []).map(function (s) {
+      return '<a href="' + esc(s.info) + '" target="_blank" rel="noopener">' + esc(s.name) + '</a>';
+    }).join(', ');
     var suppCard = '<div class="hp-mini hp-card"><div class="tag">Your supplements</div>'
       + '<div class="hp-supp" style="margin-top:6px">' + supps + '</div>'
+      + (skip ? '<div class="hp-skip">Probably skip: ' + skip + '. Heavily marketed for this, but the evidence is weak.</div>' : '')
       + seeAll(plan.supplementsSeeAll || '/supplements-guide', 'Full supplements guide') + '</div>';
 
     // questions
@@ -570,6 +616,27 @@
          + '<a class="hp-seeall" target="_blank" rel="noopener" href="/free-guide" style="margin-left:18px">Or start with the free 7-day guide <span class="ar">\u2192</span></a>'
          + '</div></div>');
 
+    var sc = plan.stageCard;
+    var stageSec = (sc && sc.title)
+      ? ('<div class="hp-sec"><div class="hp-h"><h3>' + esc(sc.title) + '</h3><span class="k">based on where you are</span></div>'
+         + '<div class="hp-stage"><p>' + esc(sc.body) + '</p><div class="lk">'
+         + (sc.links || []).map(function (l) { return '<a target="_blank" rel="noopener" href="' + esc(l.href) + '">' + esc(l.label) + ' \u2192</a>'; }).join('')
+         + '</div></div></div>')
+      : '';
+    var safetyBox = plan.safety ? ('<div class="hp-safe" role="note"><b>Look after yourself.</b> ' + esc(plan.safety) + '</div>') : '';
+    var rcps = [];
+    try { if (window.HormonePlan.pickRecipes) rcps = window.HormonePlan.pickRecipes(plan.meta.track, plan.meta.goal, readRecipes()); } catch (e) { rcps = []; }
+    var rcpSec = rcps.length
+      ? ('<div class="hp-sec"><div class="hp-h"><h3>Recipes for your goal</h3><span class="k">built around the foods above</span></div>'
+         + '<div class="hp-rcps">' + rcps.map(function (r) {
+             var ph = r.photo ? '<img src="' + esc(r.photo) + '" alt="' + esc(r.alt || r.name) + '" loading="lazy" width="400" height="300">' : '';
+             return '<a class="hp-rcp" target="_blank" rel="noopener" href="' + esc(r.href) + '"><span class="ph">' + ph + '</span>'
+               + '<span class="tx"><span class="mt">' + esc(r.meal) + (r.time ? ' \u00b7 ' + esc(r.time) + ' min' : '') + '</span>'
+               + '<span class="nm">' + esc(r.name) + '</span></span></a>';
+           }).join('') + '</div>'
+         + seeAll('/recipes', 'All recipes') + '</div>')
+      : '';
+
     var ws = plan.weeklySteps || [];
     /* Weekly auto-advance: the active step moves forward one per week since the
        plan was made, without the user pressing anything. Manual advances are
@@ -597,6 +664,7 @@
       + '<h1>' + esc(plan.mirror.headline) + '</h1>'
       + '<p>' + esc(plan.mirror.sub) + '</p>'
       + '<div class="hp-pills">' + pills + '</div></div>'
+      + safetyBox
 
       + '<div class="hp-week"><div class="badge">THIS<br>WEEK</div><div style="flex:1">'
       + '<div class="hp-eye">Your one step' + (doneCount > 0 ? ' \u00b7 <span class="hp-done-ct">' + doneCount + ' step' + (doneCount === 1 ? '' : 's') + ' done \u2713</span>' : '') + '</div><h3>' + esc(plan.thisWeek) + '</h3>'
@@ -610,6 +678,8 @@
 
       + weeksSec
 
+      + stageSec
+
       + '<div class="hp-sec"><div class="hp-h"><h3>Your top 3 levers</h3><span class="k">ranked for your profile</span></div>'
       + '<div class="hp-card">' + levers + '</div></div>'
 
@@ -619,6 +689,8 @@
       + '<div class="hp-fcol good"><h5>\u25C9 Lean into these</h5>' + boosters + '</div>'
       + '<div class="hp-fcol limit"><h5>\u25C9 Ease off these</h5>' + limits + '</div></div>'
       + seeAll(plan.foods.seeAll || '/foods', 'See all foods') + '</div>'
+
+      + rcpSec
 
       + readingSec
 
