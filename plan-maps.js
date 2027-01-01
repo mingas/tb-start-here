@@ -617,7 +617,7 @@
       energy:   { soon: ["tiredness that lasts more than a few weeks with no clear reason", "weight loss without trying, night sweats or breathlessness", "black or dark red stools. See a doctor the same day", "loud snoring, or pauses in your breathing at night"], now: [NOW_HEART], src: ['nTired', 'nApnoea'] },
       libido:   { soon: ["erection problems that keep happening, because they can be an early sign of heart disease or diabetes", "a new bend, lump or pain", "a change that began with a new medicine"], now: ["chest pain during sex or exercise", "an erection that lasts more than three hours, or one hour if you have sickle cell disease"], src: ['nED', 'nPriap'] },
       mood:     { soon: ["low mood or no interest in things, on most days for two weeks", "drinking or using drugs to cope", "trouble working, eating or sleeping because of how you feel"], now: [NOW_SELF], src: ['nDep'] },
-      weight:   { soon: ["losing weight without trying", "great thirst, passing a lot of urine or blurred sight. Go the same day if you also lose weight", "fast weight gain with swollen legs"], now: [NOW_HEART], src: ['nT2'] },
+      weight:   { soon: ["losing weight without trying", "great thirst, passing a lot of urine or blurred sight. Go the same day if you also lose weight, feel very tired or feel sick", "fast weight gain with swollen legs"], now: [NOW_HEART], src: ['nT2'] },
       sleep:    { soon: ["loud snoring, gasping or pauses in your breathing", "falling asleep by day. Do not drive when you are sleepy", "poor sleep for months", "low mood together with poor sleep"], now: [NOW_HEART], src: ['nApnoea', 'nInsom'] },
       strength: { soon: ["losing muscle or strength without a reason", "past or present use of steroids or SARMs. Tell the doctor; it changes the tests", "pain that stays after two weeks of rest"], now: [NOW_STROKE, "very dark urine with severe muscle pain after training", "chest pain or fainting during exercise"], src: ['nStroke', 'nHeart'] },
       optimise: { soon: ["a new lump in a testicle", "blood in your urine or stools", "weight loss without trying", "erection problems that keep happening"], now: [NOW_HEART, NOW_STROKE], src: ['nED', 'nHeart'] }
@@ -627,7 +627,7 @@
       mood:     { soon: ["low mood or no interest in things, on most days for two weeks", "low mood in the year after a birth", "drinking or using drugs to cope"], now: [NOW_SELF, "strange beliefs, confusion or no sleep at all in the weeks after a birth"], src: ['nDep'] },
       cycles:   { soon: ["bleeding for more than seven days, between periods or after sex", "no period for three months when you are not pregnant", "pain that stops you doing things"], now: ["soaking a pad or tampon every hour for two hours in a row", "fainting, or strong pain low on one side when you could be pregnant"], src: ['aafp', 'cdcHeavy', 'nMissed'] },
       brainfog: { soon: ["memory trouble that is getting worse, or gets in the way of daily life", "getting lost in places you know", "fog with very heavy periods or great tiredness"], now: ["sudden confusion", NOW_STROKE, "a sudden, severe headache"], src: ['nConf', 'nStroke'] },
-      weight:   { soon: ["losing weight without trying", "a swollen belly, or feeling full quickly, about 12 times a month or more", "great thirst or passing a lot of urine. Go the same day if you also lose weight"], now: [NOW_HEART], src: ['nOvary', 'nT2'] },
+      weight:   { soon: ["losing weight without trying", "a swollen belly, or feeling full quickly, about 12 times a month or more", "great thirst or passing a lot of urine. Go the same day if you also lose weight, feel very tired or feel sick"], now: [NOW_HEART], src: ['nOvary', 'nT2'] },
       energy:   { soon: ["tiredness that lasts more than a few weeks with no clear reason", "very heavy periods", "weight loss without trying, night sweats or breathlessness", "loud snoring, or pauses in your breathing at night"], now: [NOW_HEART], src: ['nTired', 'nIron'] },
       optimise: { soon: ["a new lump or change in a breast", "a swollen belly, or feeling full quickly, about 12 times a month or more", "weight loss without trying"], now: [NOW_HEART, NOW_STROKE], src: ['nOvary', 'nHeart'] }
     }
@@ -672,7 +672,7 @@
           body: "A normal hormone result is good news, but it does not explain how you feel. Ask whether thyroid, ferritin (iron stores) and vitamin B12 were checked, and talk about sleep, stress, mood and medicines.",
           src: ['nTired'], links: ["/womens-articles/thyroid-or-hormones-women", "/womens-articles/iron-deficiency-heavy-periods-fatigue"] },
         have_bloods: { title: "Reading your results",
-          body: "Some hormone results only make sense with the day of your cycle, so write it next to each number. The pill and the hormonal coil change them too. Look first at thyroid, blood count and ferritin, and take the results to your doctor.",
+          body: "Some hormone results depend on the day of your cycle. If you have periods, write the day next to each number. The pill and the hormonal coil change them too. Look first at thyroid, blood count and ferritin, and take the results to your doctor.",
           src: ['nIrreg'], links: ["/womens-articles/should-you-test-your-hormones", "/womens-articles/menstrual-cycle-phases-explained"] },
         on_treatment: { title: "Already on hormone treatment?",
           body: "HRT at your age is usually for early menopause. Most women are advised to stay on it until the usual age of menopause, because it protects bones and heart. Keep your yearly review, and ask before you stop.",
@@ -694,7 +694,7 @@
       },
       after: {
         starting: { title: "Which tests are worth it now?",
-          body: "You do not need a hormone test to know that you are past menopause. More useful now: blood pressure, cholesterol, blood sugar, thyroid, a blood count if you are tired, and a check of your bone risk.",
+          body: "A hormone test rarely helps at this stage. More useful now: blood pressure, cholesterol, blood sugar, thyroid, a blood count if you are tired, and a check of your bone risk.",
           src: ['nice', 'nOsteo'], links: ["/womens-articles/bone-health-menopause-osteoporosis", "/womens-articles/menopause-heart-health"] },
         normal_but_off: { title: "Normal results, still unwell?",
           body: "Low hormone levels are expected after menopause and do not explain everything. Ask about sleep apnoea, thyroid, iron, vitamin B12, low mood and your medicines. Symptoms of menopause can still be treated.",
@@ -770,10 +770,10 @@
     women: {
       flushes:  { list: [['phytoestrogens', 'weak', "Trials are mixed. After breast cancer, ask your cancer team first."], ['vitamin-e', 'weak', "A very small effect. Not for years of use."]], skip: ['black-cohosh', 'evening-primrose-oil'] },
       mood:     { list: [['saffron', 'small', "Small trials suggest it eases PMS and mild low mood."], ['st-johns-wort', 'ask', "Do not treat depression with it on your own. It can make the pill fail and clashes with many medicines, antidepressants included."]], skip: ['adaptogen-blends', 'hormone-balancing-blends'] },
-      cycles:   { list: [['iron', 'low', "Only if a blood test shows that you are low."], ['inositol', 'small', "For PCOS only. Ask first if you are trying for a baby."], ['vitex', 'small', "May ease PMS. Not with the pill, in pregnancy or after breast cancer."]], skip: ['wild-yam', 'dong-quai'] },
+      cycles:   { list: [['iron', 'low', "Only if a blood test shows that you are low, or your doctor advises it."], ['inositol', 'small', "For PCOS only. Ask first if you are trying for a baby."], ['vitex', 'small', "May ease PMS. Not with the pill, in pregnancy or after breast cancer."]], skip: ['wild-yam', 'dong-quai'] },
       brainfog: { list: [['vitamin-b12-women', 'risk', "Helps if your level is low, for example on a vegan diet or metformin."], ['creatine-women', 'small', "Good for strength. The proof for thinking is early."]], skip: ['adaptogen-blends', 'hormone-balancing-blends'] },
       weight:   { list: [['creatine-women', 'good', "Helps you get stronger when you lift. It does not burn fat."]], skip: ['apple-cider-vinegar', 'detox-cleanse'] },
-      energy:   { list: [['iron', 'low', "Only if a blood test shows that you are low."], ['vitamin-b12-women', 'risk', "Helps if your level is low. Vegans need it. It gives no extra energy if your level is fine."], ['vitamin-d3-k2-women', 'winter', "Worth taking in winter or if you are low."]], skip: ['adaptogen-blends', 'hormone-balancing-blends'] },
+      energy:   { list: [['iron', 'low', "Only if a blood test shows that you are low, or your doctor advises it."], ['vitamin-b12-women', 'risk', "Helps if your level is low. Vegans need it. It gives no extra energy if your level is fine."], ['vitamin-d3-k2-women', 'winter', "Worth taking in winter or if you are low."]], skip: ['adaptogen-blends', 'hormone-balancing-blends'] },
       optimise: { list: [['vitamin-d3-k2-women', 'winter', "Useful in winter, with little sun and after menopause."], ['creatine-women', 'good', "Worth it if you lift weights."]], skip: ['hormone-balancing-blends', 'wild-yam'] }
     }
   };
@@ -945,7 +945,7 @@
     note: "Pregnancy and the year after a birth change almost everything about hormones. Your midwife or doctor comes first. This plan is for small, safe steps in between.",
     mirror: {
       flushes:  { h: "Hot and sweaty in pregnancy, or since the birth?", s: "This is common, and it usually settles in the weeks after a birth. A fever is different and needs a call the same day." },
-      mood:     { h: "Low, anxious or not yourself, in pregnancy or since the birth?", s: "This is common, it is not your fault, and it can be treated. Tell your midwife or doctor this week." },
+      mood:     { h: "Low, anxious or not yourself, in pregnancy or since the birth?", s: "This is common, it is not your fault, and it can be treated. Tell your midwife or doctor this week, and today if it feels severe." },
       cycles:   { h: "Bleeding in pregnancy, or periods not back after a birth?", s: "Call your midwife or maternity unit at once about any bleeding in pregnancy. After a birth, periods can stay away for months while you breastfeed." },
       brainfog: { h: "Foggy and forgetful, in pregnancy or since the birth?", s: "Broken sleep is the usual reason. Low iron, a thyroid problem and low mood can feel the same, and all three can be treated." },
       weight:   { h: "Weight changing in pregnancy, or since the birth?", s: "Do not try to lose weight while you are pregnant. After the birth, give your body time, and ask when it is safe to start." },
@@ -970,7 +970,7 @@
     now: ["heavy bleeding, a severe headache, changes in your sight, strong belly pain, or a painful, swollen leg", "a fever, leaking fluid, or vomiting that does not stop", "a baby that moves less than usual", "thoughts of harming yourself or your baby"],
     cycles: { soon: ["bleeding after a birth that gets heavier again, or smells bad", "no period three months after you stopped breastfeeding"], now: ["soaking a pad in an hour, or passing large clots", "any bleeding in pregnancy with pain or faintness"] },
     test: { title: "Before any hormone test",
-      body: "Ordinary hormone ranges do not apply in pregnancy or while you breastfeed. Take your symptoms to your midwife or doctor instead. Ask whether low iron, your thyroid or your mood should be checked. If you use HRT or the pill, tell them at once.",
+      body: "The usual hormone ranges often do not fit in pregnancy or while you breastfeed. Take your symptoms to your midwife or doctor instead. Ask whether low iron, your thyroid or your mood should be checked. If you use HRT or the pill, tell them at once.",
       src: ['nAfter', 'cdcMat'], links: ["/womens-articles/postpartum-hormones-explained", "/womens-articles/hormonal-vs-nonhormonal-contraception"] },
     ask: ["Is this normal at my stage, or should we look for a cause?", "Should we check my iron, thyroid and mood?", "Which food, training, medicines and supplements are safe for me now?"],
     food: { eat: ['oats', 'lentils', 'beans', 'greek-yogurt', 'potatoes', 'apples'], ease: ['alcohol', 'energy-drinks', 'high-mercury-fish'], note: "Leave out alcohol completely in pregnancy. Check every recipe against the food advice for pregnancy in your country, above all for fish, eggs, meat and cheese." },
@@ -1049,7 +1049,7 @@
     var f = FLAGS[p.track][p.goal], soon = f.soon.slice(), src = f.src.slice();
     function front(k) { soon.unshift(FLAG_LIFE[k].t); src.push(FLAG_LIFE[k].src); }
     if (life === 'after') front(p.ageBand === '60plus' && (p.periods === 'regular' || p.periods === 'changing') ? 'sixty' : 'after');
-    if (p.periods === 'stopped' && (life === 'young' || p.ageBand === '40s')) front('early');
+    if (p.periods === 'stopped' && p.stage !== 'on_treatment' && (life === 'young' || p.ageBand === '40s')) front('early');
     if (life === 'after') soon = soon.filter(function (t) { return t !== FLAGS.women.cycles.soon[1] && t !== FLAGS.women.flushes.soon[2]; });
     if (p.ageBand === '50s' || p.periods === 'stopped') soon = soon.filter(function (t) { return t !== FLAGS.women.flushes.soon[2]; });
     var now = f.now.slice();
