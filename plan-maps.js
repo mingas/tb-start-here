@@ -1,997 +1,1224 @@
 /* ============================================================================
- * plan-maps.js  ·  "My Hormone Plan" variklis (Start Here)
+ * plan-maps.js 3.0.0 · Start Here / My Hormone Plan · content and selection
  * ----------------------------------------------------------------------------
- * Paskirtis: 4 atsakymai -> profile -> asmeninis planas, SURINKTAS is jau
- * esamo svetaines turinio (Foods, Supplements, Questions, irankiai).
+ * Full rewrite, January 2027. Every pick is chosen by hand: no keyword ranking.
+ * Page names (LABEL) are written by the build script from the live site, and
+ * the build fails if a page does not exist.
  *
- * Principai (nelaužyti):
- *  - Be priklausomybiu, be DOM. Grynas duomenu + logikos modulis.
- *  - Komentarai lietuviskai; VISI vartotojui matomi tekstai - angliski (British).
- *  - Jokios diagnozes, jokiu doziu, jokiu fake pazadu ar fake reitingu.
- *  - Kiekvienas "map" turi 'optimise' fallback. buildPlan niekada nemeta klaidos
- *    ir niekada negrazina tuscio bloko.
- *  - Affiliate VISADA per /recommends/* (ne tiesioginis URL). info -> /supplements-guide.
- *  - tier reiksme: works = stiprus irodymai (daznai "jei truksta"),
- *    some = misrus/kuklus, unproven = populiaru bet silpni irodymai.
- *
- * Goal zodynas (fiksuotas):
- *   men   : energy, libido, mood, weight, sleep, strength, optimise
- *   women : flushes, mood, cycles, brainfog, weight, energy, optimise
- *
- * TODO (kai bus zinomi realūs Foods CMS slug'ai): uzpildyti FOODS[].slug.
- *   Kol slug == null, maistas linkina i /foods centra (saugu).
- * Pastaba: 30-dienu kelias SAMONINGAI ne cia - ji renderina puslapio sablonas
- *   (iliustracija, ne per-goal duomuo).
+ * Input:  { track, ageBand, goal, stage, periods? }   periods: women only
+ * Output: HormonePlan.buildPlan(answers, { weekIndex }) -> plan object
+ * Saved plans from version 2 (no `periods`) keep working: age decides instead.
  * ==========================================================================*/
-
 (function (root) {
   'use strict';
+  var VERSION = '3.0.0';
 
-  var VERSION = '2.4.0';
+  /* page names, written by the build */
+  var LABEL = {
+   "/age-well": "Age Well: strength, balance and the long run",
+   "/foods/alcohol": "Alcohol",
+   "/foods/almonds": "Almonds",
+   "/foods/apples": "Apples",
+   "/foods/bananas": "Bananas",
+   "/foods/barley": "Barley",
+   "/foods/beans": "Beans",
+   "/foods/beer": "Beer",
+   "/foods/beets": "Beetroot",
+   "/foods/blueberries": "Berries",
+   "/foods/broccoli": "Broccoli",
+   "/foods/cabbage": "Cabbage",
+   "/foods/chamomile-tea": "Chamomile tea",
+   "/foods/chicken": "Chicken",
+   "/foods/citrus": "Oranges and citrus",
+   "/foods/coffee": "Coffee",
+   "/foods/cottage-cheese": "Cottage cheese",
+   "/foods/eggs": "Eggs",
+   "/foods/energy-drinks": "Energy drinks",
+   "/foods/extra-virgin-olive-oil": "Extra-virgin olive oil",
+   "/foods/grass-fed-beef": "Lean beef",
+   "/foods/greek-yogurt": "Greek yoghurt",
+   "/foods/high-mercury-fish": "High-mercury predatory fish",
+   "/foods/kale": "Kale",
+   "/foods/kiwi": "Kiwi",
+   "/foods/lentils": "Lentils",
+   "/foods/milk": "Milk",
+   "/foods/oats": "Oats",
+   "/foods/potatoes": "Potatoes",
+   "/foods/pre-workout-stimulants": "Pre-workout stimulants",
+   "/foods/processed-meat": "Processed meat",
+   "/foods/red-peppers": "Red peppers",
+   "/foods/salmon": "Salmon",
+   "/foods/sardines": "Sardines",
+   "/foods/soy-tofu": "Tofu and edamame",
+   "/foods/spinach": "Spinach",
+   "/foods/sugary-drinks": "Sugary drinks",
+   "/foods/tomatoes": "Tomatoes",
+   "/foods/tuna": "Tuna",
+   "/foods/ultra-processed-foods": "Ultra-processed foods",
+   "/foods/walnuts": "Walnuts",
+   "/home-hormone-audit": "Home hormone audit",
+   "/hormone-tracker": "90-day symptom tracker",
+   "/how-to-read-blood-test-results": "How to read your blood test results",
+   "/hrt-checker": "HRT checker",
+   "/libido": "Low desire in men: causes and what helps",
+   "/meal-plan-generator": "Meal plan generator",
+   "/medications-that-lower-libido": "Medicines that can lower desire",
+   "/menopause-stage-quiz": "Menopause stage check",
+   "/mens-articles/best-diet-for-testosterone": "The Best Diet for Testosterone: Low-Fat, Keto, Vegan and Fasting Compared",
+   "/mens-articles/cold-showers-ice-baths-testosterone": "Cold Showers and Ice Baths: What They Do, and Don't Do, for Testosterone",
+   "/mens-articles/creatine-hair-loss-kidneys-testosterone": "Creatine for Men: Hair Loss, Kidneys and Testosterone Myths",
+   "/mens-articles/does-cannabis-lower-testosterone": "Does Cannabis Lower Testosterone? What the Evidence Actually Shows",
+   "/mens-articles/does-lifting-increase-testosterone": "Does Lifting Weights Increase Testosterone? What the Research Actually Shows",
+   "/mens-articles/erectile-dysfunction-and-testosterone": "Erectile Dysfunction and Testosterone: Is Low T to Blame?",
+   "/mens-articles/fatherhood-and-testosterone": "Fatherhood and Testosterone: Why New Dads' Levels Fall, and Why That's Normal",
+   "/mens-articles/fatty-liver-and-testosterone": "Fatty Liver and Testosterone: The Loop Nobody Explains",
+   "/mens-articles/glp1-and-testosterone": "GLP-1 Medications and Testosterone in Men: The Trade Nobody Explains",
+   "/mens-articles/gynaecomastia-causes-men": "Man Boobs or Gynaecomastia? The Causes in Men Who Have Never Touched Steroids",
+   "/mens-articles/low-testosterone-and-lifespan": "Does Low Testosterone Shorten Your Life? What 24,000 Men Revealed",
+   "/mens-articles/pelvic-floor-exercises-for-men": "Pelvic Floor Exercises for Men: Erections, Leaks and Control",
+   "/mens-articles/prolactin-and-testosterone": "Prolactin: The Test That Changes the Diagnosis",
+   "/mens-articles/sarcopenia-muscle-loss-after-50": "Muscle Loss After 50: Sarcopenia, Testosterone and What Actually Slows It",
+   "/mens-articles/sauna-and-testosterone": "Sauna and Testosterone: Heart, Hormones and Sperm",
+   "/mens-articles/shift-work-and-testosterone": "Night Shifts and Testosterone: What Shift Work Does to Your Hormones",
+   "/mens-articles/sleep-apnoea-and-testosterone": "Sleep Apnoea and Testosterone: Why Treating One Does Not Fix the Other",
+   "/mens-articles/testosterone-and-bone-health": "Testosterone and Bone Health in Men: Why Density Is Not the Same as Strength",
+   "/mens-articles/testosterone-and-depression": "Low Testosterone and Depression: Which One Are You Dealing With?",
+   "/mens-articles/testosterone-and-diabetes": "Testosterone and Type 2 Diabetes: What the Trials Actually Found",
+   "/mens-articles/testosterone-anxiety-irritability": "Low Testosterone, Anxiety and Irritability: What's Hormonal and What Isn't",
+   "/mens-articles/thyroid-and-testosterone": "Thyroid and Testosterone in Men: The Overlap Your Blood Test Can Miss",
+   "/mens-articles/trt-and-fertility": "Will TRT Make You Infertile? What to Know Before You Start",
+   "/mens-articles/trt-and-heart-health": "Is TRT Safe for Your Heart? What the Largest Trial Actually Found",
+   "/mens-articles/trt-before-and-after": "TRT Before and After: What Actually Changes, and When",
+   "/mens-articles/trt-side-effects": "TRT Side Effects: What's Normal, What's Fixable, What Needs Checking",
+   "/mens-articles/under-eating-and-testosterone": "Dieting Too Hard: What Under-Eating Does to Men's Testosterone",
+   "/mens-articles/vaping-nicotine-pouches-testosterone": "Vaping, Nicotine Pouches and Testosterone: What Nicotine Really Does to Men",
+   "/mens-articles/what-causes-low-testosterone": "What Causes Low Testosterone? The Full List, Most Common First",
+   "/perimenopause-blood-test": "Perimenopause blood test guide",
+   "/questions/am-i-in-perimenopause": "Am I in perimenopause? How to tell.",
+   "/questions/best-diet-for-menopause": "What's the best diet for menopause?",
+   "/questions/can-perimenopause-cause-anxiety": "Can perimenopause cause anxiety?",
+   "/questions/do-i-have-low-testosterone": "Do I have low testosterone? How to tell.",
+   "/questions/do-testosterone-supplements-work": "Do testosterone supplements actually work?",
+   "/questions/does-alcohol-lower-testosterone": "Does alcohol lower testosterone?",
+   "/questions/does-cardio-lower-testosterone": "Does too much cardio lower testosterone?",
+   "/questions/does-inositol-help-pcos": "Does inositol help with PCOS?",
+   "/questions/does-magnesium-help-sleep": "Does magnesium help you sleep?",
+   "/questions/does-sleep-affect-testosterone": "Does poor sleep lower testosterone?",
+   "/questions/does-stress-lower-testosterone": "Does stress lower testosterone?",
+   "/questions/does-testosterone-build-muscle": "Does testosterone actually build muscle?",
+   "/questions/does-testosterone-slow-ageing": "Does testosterone slow ageing?",
+   "/questions/hormone-imbalance-symptoms": "What are the signs of a hormonal imbalance?",
+   "/questions/how-to-sleep-better-after-40": "How can I sleep better after 40?",
+   "/questions/how-to-start-strength-training-after-40": "How do I start strength training after 40?",
+   "/questions/hrt-benefits": "What are the benefits of HRT?",
+   "/questions/increase-testosterone-naturally": "How can you increase testosterone naturally?",
+   "/questions/low-testosterone-erectile-dysfunction": "Can low testosterone cause erectile dysfunction?",
+   "/questions/low-testosterone-symptoms": "What are the signs and symptoms of low testosterone?",
+   "/questions/low-testosterone-weight-gain": "Can low testosterone cause weight gain or belly fat?",
+   "/questions/menopause-fatigue": "Why am I so tired? Fatigue in menopause",
+   "/questions/morning-vs-evening-testosterone": "Is morning testosterone really higher than evening?",
+   "/questions/normal-testosterone-levels-by-age": "What's a normal testosterone level by age?",
+   "/questions/pcos-symptoms": "What are the symptoms of PCOS?",
+   "/questions/supplements-for-menopause": "What supplements help with menopause?",
+   "/questions/waking-up-3am-perimenopause": "Why do I wake up at 3am during perimenopause?",
+   "/questions/what-helps-with-hot-flashes": "What helps with hot flushes?",
+   "/questions/what-is-free-testosterone": "What is free testosterone (and why it matters)?",
+   "/questions/what-is-shbg": "What does SHBG mean on a blood test?",
+   "/questions/what-slows-skin-ageing-men-women": "What slows skin ageing in men and women?",
+   "/questions/when-to-start-hrt": "When should you start HRT?",
+   "/supplements/adaptogen-blends": "Adaptogen Blends",
+   "/supplements/apple-cider-vinegar": "Apple Cider Vinegar",
+   "/supplements/black-cohosh": "Black Cohosh",
+   "/supplements/calcium-b6": "Calcium",
+   "/supplements/creatine": "Creatine Monohydrate",
+   "/supplements/creatine-women": "Creatine Monohydrate",
+   "/supplements/detox-cleanse": "Detox & Cleanse Products",
+   "/supplements/dhea": "DHEA",
+   "/supplements/dong-quai": "Dong Quai",
+   "/supplements/ecdysterone": "Ecdysterone",
+   "/supplements/evening-primrose-oil": "Evening Primrose Oil",
+   "/supplements/forskolin": "Forskolin",
+   "/supplements/ginseng": "Ginseng (Panax)",
+   "/supplements/hormone-balancing-blends": "'Hormone-Balancing' Blends",
+   "/supplements/inositol": "Myo-Inositol",
+   "/supplements/iron": "Iron",
+   "/supplements/l-citrulline": "L-Citrulline",
+   "/supplements/maca": "Maca",
+   "/supplements/magnesium": "Magnesium",
+   "/supplements/phytoestrogens": "Soya or red clover",
+   "/supplements/pregnenolone": "Pregnenolone",
+   "/supplements/proprietary-blends": "Proprietary 'T-Booster' Blends",
+   "/supplements/saffron": "Saffron",
+   "/supplements/st-johns-wort": "St John's Wort",
+   "/supplements/tongkat-ali": "Tongkat Ali",
+   "/supplements/tribulus": "Tribulus Terrestris",
+   "/supplements/turkesterone": "Turkesterone",
+   "/supplements/vitamin-b12": "Vitamin B12",
+   "/supplements/vitamin-b12-women": "Vitamin B12",
+   "/supplements/vitamin-d3-k2": "Vitamin D",
+   "/supplements/vitamin-d3-k2-women": "Vitamin D",
+   "/supplements/vitamin-e": "Vitamin E",
+   "/supplements/vitex": "Vitex / Chasteberry",
+   "/supplements/wild-yam": "Wild Yam",
+   "/supplements/zinc": "Zinc",
+   "/supplements/zma": "ZMA",
+   "/testosterone-blood-test": "Testosterone blood test guide",
+   "/testosterone-levels-by-age": "Testosterone by age",
+   "/testosterone-test": "Testosterone symptom check",
+   "/tools/cortisol-stress-check": "Cortisol & Stress Check",
+   "/tools/erection-health-check": "Erection Health Check",
+   "/tools/free-testosterone-calculator": "Free Testosterone Calculator",
+   "/tools/hormone-imbalance-check": "Hormone Imbalance Check",
+   "/tools/low-testosterone-score": "Low Testosterone Symptom Score",
+   "/tools/menopause-symptom-score": "Menopause Symptom Score",
+   "/tools/menopause-weight-quiz": "Menopause Weight-Gain Check",
+   "/tools/ovulation-cycle-calculator": "Ovulation & Cycle Calculator",
+   "/tools/pcos-symptom-checker": "PCOS Symptom Checker",
+   "/tools/protein-intake-calculator": "Protein Intake Calculator",
+   "/tools/sleep-quality-score": "Sleep Quality Score",
+   "/tools/testosterone-gains-quiz": "Is Testosterone Limiting Your Gains?",
+   "/tools/waist-to-height-ratio": "Waist-to-Height Ratio",
+   "/wake-up-tired-after-8-hours": "Why you wake up tired after eight hours",
+   "/womens-articles/adenomyosis-explained": "Adenomyosis: The Condition Behind Heavy, Painful Periods",
+   "/womens-articles/adrenal-fatigue-myth": "\"Adrenal Fatigue\": What's Real, What's Not, and What to Do Instead",
+   "/womens-articles/alcohol-and-womens-hormones": "Alcohol and Your Hormones: The Honest Picture for Women",
+   "/womens-articles/bone-health-menopause-osteoporosis": "Protecting Your Bones Before and After Menopause",
+   "/womens-articles/caffeine-and-womens-hormones": "Caffeine and Your Hormones: Friend, Foe, or Just Complicated?",
+   "/womens-articles/cervical-screening-after-40": "Cervical Screening in Your 40s, 50s and 60s: What's Changed and What to Expect",
+   "/womens-articles/coming-off-the-pill-hormones": "Coming Off the Pill: What Actually Happens to Your Hormones",
+   "/womens-articles/cortisol-stress-hormones-women": "Cortisol and Your Hormones: How Stress Hijacks the System",
+   "/womens-articles/does-hrt-cause-weight-gain": "Does HRT Cause Weight Gain? What the Evidence Actually Shows",
+   "/womens-articles/early-menopause-before-45": "Early Menopause: When It Arrives Before You Expected",
+   "/womens-articles/eating-for-your-hormones": "Eating for Your Hormones: A No-Nonsense Plate",
+   "/womens-articles/endometriosis-period-pain": "Endometriosis: When Period Pain Isn't Just \"Bad Periods\"",
+   "/womens-articles/fezolinetant-elinzanetant-hot-flushes": "Fezolinetant and Elinzanetant: The New Non-Hormonal Hot Flush Treatments",
+   "/womens-articles/fibroids-heavy-periods": "Fibroids: A Common Cause of Heavy Periods Few People Mention",
+   "/womens-articles/glp1-and-womens-hormones": "GLP-1 Medications and Women's Hormones: What Nobody Tells You",
+   "/womens-articles/hormonal-vs-nonhormonal-contraception": "Hormonal vs Non-Hormonal Contraception: A Plain Guide",
+   "/womens-articles/hot-flushes-night-sweats-what-helps": "Hot Flushes and Night Sweats: What's Really Happening (and What Helps)",
+   "/womens-articles/how-long-do-menopause-symptoms-last": "How Long Do Menopause Symptoms Actually Last?",
+   "/womens-articles/hrt-patches-gel-spray-or-tablets": "HRT Patches, Gel, Spray or Tablets: How to Choose",
+   "/womens-articles/hrt-progestogen-options": "Choosing the Progestogen in Your HRT: Utrogestan, Synthetic Progestogens or the Coil",
+   "/womens-articles/hrt-side-effects": "HRT Side Effects: What Settles, What Needs Changing, What Needs Checking",
+   "/womens-articles/hypothalamic-amenorrhea-training": "When Hard Training Stops Your Periods: Hypothalamic Amenorrhea",
+   "/womens-articles/intermittent-fasting-women-hormones": "Is Intermittent Fasting Right for Women's Hormones?",
+   "/womens-articles/iron-deficiency-heavy-periods-fatigue": "Iron, Fatigue and Heavy Periods: The Link That's Easy to Miss",
+   "/womens-articles/low-oestrogen-symptoms": "Low Oestrogen: The Symptoms, and Why It Isn't Only Menopause",
+   "/womens-articles/menopause-after-breast-cancer": "Menopause After Breast Cancer: Managing Symptoms When HRT Isn't an Option",
+   "/womens-articles/menopause-and-diabetes-risk": "Menopause and Type 2 Diabetes: What Actually Drives the Risk",
+   "/womens-articles/menopause-at-work": "Navigating Menopause at Work: A Practical Survival Guide",
+   "/womens-articles/menopause-autoimmune": "Menopause or Autoimmune? The Overlap That Delays Diagnosis for Years",
+   "/womens-articles/menopause-brain-fog": "Menopause Brain Fog: Why It Happens and When It Lifts",
+   "/womens-articles/menopause-depression": "Menopause and Depression: When Low Mood Is Hormonal",
+   "/womens-articles/menopause-hearing-tinnitus": "Ringing Ears and Menopause: What the Evidence Shows",
+   "/womens-articles/menopause-heart-health": "The Heart-Health Shift Every Woman Should Know at Menopause",
+   "/womens-articles/menopause-hrt-dementia-risk": "Menopause, HRT and Dementia: What the Evidence Actually Says",
+   "/womens-articles/menopause-sleep-apnoea": "Sleep Apnoea After Menopause: The Cause of Exhaustion Women Miss",
+   "/womens-articles/menopause-sleep-hormones": "Can't Sleep the Way You Used To? How Hormones Hijack Your Rest",
+   "/womens-articles/menopause-tendon-pain": "Menopause and tendon pain: heel, Achilles and hip pain explained",
+   "/womens-articles/menopause-weight-loss": "Losing Weight in Menopause: What Actually Works After 45",
+   "/womens-articles/menstrual-cycle-phases-explained": "Your Cycle, Phase by Phase: A Simple Map",
+   "/womens-articles/ovarian-cancer-symptoms-menopause": "Ovarian Cancer Symptoms: Why They're Mistaken for Menopause or IBS",
+   "/womens-articles/pcos-explained": "PCOS, Explained: The Most Common Hormone Condition in Women",
+   "/womens-articles/pelvic-organ-prolapse-menopause": "Pelvic Organ Prolapse After Menopause: Signs, Causes and Treatments That Work",
+   "/womens-articles/perimenopause-adhd-women": "Perimenopause and ADHD: Why So Many Women Are Diagnosed Now",
+   "/womens-articles/perimenopause-anxiety-mood": "Why Anxiety Spikes in Perimenopause (and What Calms It)",
+   "/womens-articles/perimenopause-diagnosis-2026": "You Can Be in Perimenopause With Regular Periods",
+   "/womens-articles/perimenopause-first-signs": "Perimenopause: The First Signs Most Women Miss",
+   "/womens-articles/perimenopause-periods-heavy-irregular": "Heavy or Erratic Periods in Perimenopause: What's Normal, What's Not",
+   "/womens-articles/perimenopause-rage-irritability": "Perimenopause Rage: Why You Feel So Angry, and What Actually Helps",
+   "/womens-articles/perimenopause-social-media-hype": "Perimenopause on social media: what's true and what's hype",
+   "/womens-articles/perimenopause-vs-menopause": "Perimenopause vs Menopause: What's the Difference?",
+   "/womens-articles/pms-vs-pmdd": "PMS or Something More? Understanding PMDD",
+   "/womens-articles/postmenopausal-bleeding": "Bleeding After Menopause: Why It Always Needs Checking (and What It Usually Is)",
+   "/womens-articles/postpartum-hormones-explained": "The Hormone Crash After Birth: Postpartum, Honestly",
+   "/womens-articles/pregnant-in-perimenopause": "Can You Get Pregnant in Perimenopause? Yes, and Here's How Long It Lasts",
+   "/womens-articles/recurrent-utis-after-menopause": "Recurrent UTIs After Menopause: Why They Keep Coming Back and What Prevents Them",
+   "/womens-articles/restless-legs-menopause": "Restless Legs in Menopause: Causes and What Helps",
+   "/womens-articles/should-you-test-your-hormones": "Should You Get Your Hormones Tested? A Practical Guide",
+   "/womens-articles/stopping-hrt": "Stopping HRT: When, How and What to Expect",
+   "/womens-articles/strength-training-midlife-hormones": "Why Lifting Weights Is the Best Thing for Midlife Hormones",
+   "/womens-articles/supplements-women-hormones-evidence": "Supplements for Women's Hormones: What the Evidence Says (and Doesn't)",
+   "/womens-articles/thyroid-or-hormones-women": "Thyroid or Hormones? Why Women Get Misdiagnosed",
+   "/womens-articles/vaginal-dryness-intimacy-menopause": "Vaginal Dryness and Intimacy After Menopause, You Have Options",
+   "/womens-articles/weighted-vest-rucking-menopause": "Weighted vests and rucking for menopause: do they protect your bones?",
+   "/womens-articles/what-age-does-menopause-start": "What Age Does Menopause Start? The Average, the Range and What Moves It",
+   "/womens-articles/womens-hormones-explained": "Oestrogen, Progesterone and Testosterone: A Woman's Hormones, Explained",
+   "/workout-generator": "Workout generator"
+  };
 
-  /* ---- Goal zodynas ir zmoniski pavadinimai ------------------------------ */
+  /* ======================================================================== *
+   * CONTENT. Every claim below has its source in SRC. Check both together.
+   * ======================================================================== */
+  var SRC = {
+    endo:     { t: "Endocrine Society, testosterone guideline, 2018", u: "https://pubmed.ncbi.nlm.nih.gov/29562364/" },
+    sleepT:   { t: "Sleep and testosterone, 10 young men, 2011", u: "https://pmc.ncbi.nlm.nih.gov/articles/PMC4445839/" },
+    travMood: { t: "TRAVERSE trial, mood and energy, 5,204 men, 2024", u: "https://pubmed.ncbi.nlm.nih.gov/38205962/" },
+    loseT:    { t: "Weight loss and testosterone, 24 studies, 2013", u: "https://pubmed.ncbi.nlm.nih.gov/23482592/" },
+    lift:     { t: "Hormones after lifting and muscle growth, 2010", u: "https://pubmed.ncbi.nlm.nih.gov/19910330/" },
+    ed:       { t: "Erection problems and heart disease, review, 2014", u: "https://pubmed.ncbi.nlm.nih.gov/24011423/" },
+    cbti:     { t: "Talking therapy for insomnia, 20 trials, 2015", u: "https://pubmed.ncbi.nlm.nih.gov/26054060/" },
+    red:      { t: "International Olympic Committee, eating too little for training, 2023", u: "https://pubmed.ncbi.nlm.nih.gov/37752011/" },
+    ranger:   { t: "Hormones after US Army Ranger training, 2014", u: "https://pubmed.ncbi.nlm.nih.gov/24423293/" },
+    cpap:     { t: "Sleep apnoea treatment and testosterone, 12 studies, 2019", u: "https://pmc.ncbi.nlm.nih.gov/articles/PMC6712440/" },
+    ret:      { t: "Strength training and low mood, review of trials, 2018", u: "https://pubmed.ncbi.nlm.nih.gov/29800984/" },
+    who:      { t: "World Health Organization, physical activity", u: "https://www.who.int/news-room/fact-sheets/detail/physical-activity" },
+    whoDiet:  { t: "World Health Organization, healthy diet", u: "https://www.who.int/news-room/fact-sheets/detail/healthy-diet" },
+    trtSafe:  { t: "TRAVERSE trial, heart safety, 2023", u: "https://pubmed.ncbi.nlm.nih.gov/37326322/" },
+    ms:       { t: "The Menopause Society, treatment without hormones, 2023", u: "https://pubmed.ncbi.nlm.nih.gov/37252752/" },
+    nice:     { t: "NICE menopause guideline, UK", u: "https://www.nice.org.uk/guidance/ng23/chapter/recommendations" },
+    straw:    { t: "STRAW+10, the stages of menopause, 2012", u: "https://pmc.ncbi.nlm.nih.gov/articles/PMC3319184/" },
+    poi:      { t: "International guideline on early loss of ovary function, 2024", u: "https://pubmed.ncbi.nlm.nih.gov/39660328/" },
+    swanMind: { t: "SWAN study, thinking and memory, 2,362 women, 2009", u: "https://pubmed.ncbi.nlm.nih.gov/19470968/" },
+    swanBody: { t: "SWAN study, body changes at menopause, 2019", u: "https://pmc.ncbi.nlm.nih.gov/articles/PMC6483504/" },
+    ucl:      { t: "University College London, depression in perimenopause, 2024", u: "https://www.ucl.ac.uk/news/2024/may/women-are-40-more-likely-experience-depression-during-perimenopause" },
+    cbtMeno:  { t: "Talking therapy for sleep in menopause, review, 2025", u: "https://pmc.ncbi.nlm.nih.gov/articles/PMC12835450/" },
+    bone:     { t: "Strength training and bone, review of trials, 2025", u: "https://pmc.ncbi.nlm.nih.gov/articles/PMC12107943/" },
+    cdcHeavy: { t: "US CDC, heavy periods", u: "https://cdc.gov/female-blood-disorders/about/heavy-menstrual-bleeding.html" },
+    aafp:     { t: "Abnormal bleeding, American Family Physician, 2019", u: "https://www.aafp.org/pubs/afp/issues/2019/0401/p435.html" },
+    nTired:   { t: "NHS, UK, tiredness", u: "https://www.nhs.uk/symptoms/tiredness-and-fatigue/" },
+    nApnoea:  { t: "NHS, UK, sleep apnoea", u: "https://www.nhs.uk/conditions/sleep-apnoea/" },
+    nInsom:   { t: "NHS, UK, insomnia", u: "https://www.nhs.uk/conditions/insomnia/" },
+    nED:      { t: "NHS, UK, erection problems", u: "https://www.nhs.uk/conditions/erection-problems-erectile-dysfunction/" },
+    nPriap:   { t: "NHS, UK, painful erections", u: "https://www.nhs.uk/symptoms/priapism-painful-erections/" },
+    nLibido:  { t: "NHS, UK, low sex drive", u: "https://www.nhs.uk/symptoms/loss-of-libido/" },
+    nDep:     { t: "NHS, UK, symptoms of depression", u: "https://www.nhs.uk/mental-health/conditions/depression-in-adults/symptoms/" },
+    nT2:      { t: "NHS, UK, type 2 diabetes symptoms", u: "https://www.nhs.uk/conditions/type-2-diabetes/symptoms/" },
+    nStroke:  { t: "NHS, UK, stroke symptoms", u: "https://www.nhs.uk/conditions/stroke/symptoms/" },
+    nHeart:   { t: "NHS, UK, heart attack symptoms", u: "https://www.nhs.uk/conditions/heart-attack/symptoms/" },
+    nSweat:   { t: "NHS, UK, night sweats", u: "https://www.nhs.uk/symptoms/night-sweats/" },
+    nPMB:     { t: "NHS, UK, bleeding after menopause", u: "https://www.nhs.uk/symptoms/post-menopausal-bleeding/" },
+    nIrreg:   { t: "NHS, UK, irregular periods", u: "https://www.nhs.uk/symptoms/irregular-periods/" },
+    nMissed:  { t: "NHS, UK, missed periods", u: "https://www.nhs.uk/symptoms/missed-or-late-periods/" },
+    nIron:    { t: "NHS, UK, low iron", u: "https://www.nhs.uk/conditions/iron-deficiency-anaemia/" },
+    nConf:    { t: "NHS, UK, sudden confusion", u: "https://www.nhs.uk/symptoms/confusion/" },
+    nPMDD:    { t: "NHS, UK, PMDD", u: "https://www.nhs.uk/conditions/pmdd-premenstrual-dysphoric-disorder/" },
+    nOvary:   { t: "NHS, UK, ovarian cancer symptoms", u: "https://www.nhs.uk/conditions/ovarian-cancer/symptoms/" },
+    nHRTse:   { t: "NHS, UK, side effects of HRT", u: "https://www.nhs.uk/medicines/hormone-replacement-therapy-hrt/side-effects-of-hormone-replacement-therapy-hrt/" },
+    nOsteo:   { t: "NHS, UK, osteoporosis", u: "https://www.nhs.uk/conditions/osteoporosis/" },
+    nEarly:   { t: "NHS, UK, early menopause", u: "https://www.nhs.uk/conditions/early-or-premature-menopause/" },
+    nThy:     { t: "NHS, UK, underactive thyroid", u: "https://www.nhs.uk/conditions/underactive-thyroid-hypothyroidism/" },
+    nHyper:   { t: "NHS, UK, overactive thyroid", u: "https://www.nhs.uk/conditions/overactive-thyroid-hyperthyroidism/symptoms/" },
+    nB12:     { t: "NHS, UK, low vitamin B12", u: "https://www.nhs.uk/conditions/vitamin-b12-or-folate-deficiency-anaemia/" },
+    pelvic:   { t: "Pelvic floor exercises for erection problems, trial, 2005", u: "https://pmc.ncbi.nlm.nih.gov/articles/PMC1324914/" },
+    cdcMat:   { t: "US CDC, warning signs in pregnancy and the year after", u: "https://www.cdc.gov/hearher/maternal-warning-signs/index.html" },
+    nAfter:   { t: "NHS, UK, your body after the birth", u: "https://www.nhs.uk/pregnancy/labour-and-birth/after-the-birth/your-body/" },
+    nPND:     { t: "NHS, UK, depression after a birth", u: "https://www.nhs.uk/mental-health/conditions/postnatal-depression/" },
+    nPregW:   { t: "NHS, UK, weight in pregnancy", u: "https://www.nhs.uk/pregnancy/keeping-well/overweight/" },
+    nCheck:   { t: "NHS, UK, health check", u: "https://www.nhs.uk/conditions/nhs-health-check/" }
+  };
+
   var GOALS = {
     men:   ['energy', 'libido', 'mood', 'weight', 'sleep', 'strength', 'optimise'],
     women: ['flushes', 'mood', 'cycles', 'brainfog', 'weight', 'energy', 'optimise']
   };
-
   var GOAL_LABEL = {
+    men: { energy: 'Energy', libido: 'Sex drive or erections', mood: 'Mood and motivation', weight: 'Weight and belly fat',
+           sleep: 'Sleep', strength: 'Strength and muscle', optimise: 'Staying well' },
+    women: { flushes: 'Hot flushes and sweats', mood: 'Mood and anxiety', cycles: 'Periods', brainfog: 'Brain fog',
+             weight: 'Weight changes', energy: 'Energy', optimise: 'Staying well' }
+  };
+  /* question for the weekly check-in, always 1 = bad, 5 = good */
+  var CHECK = {
+    men: { energy: 'How was your energy this week?', libido: 'How was this side of life this week?', mood: 'How was your mood this week?',
+           weight: 'How did eating and moving go this week?', sleep: 'How did you sleep this week?', strength: 'How did training go this week?',
+           optimise: 'How did you feel this week?' },
+    women: { flushes: 'How did you cope with flushes this week?', mood: 'How was your mood this week?', cycles: 'How did your body feel this week?',
+             brainfog: 'How clear was your head this week?', weight: 'How did eating and moving go this week?', energy: 'How was your energy this week?',
+             optimise: 'How did you feel this week?' }
+  };
+
+  /* ---- headline + first lines. Women have three life stages. -------------- */
+  var MIRROR = {
     men: {
-      energy: 'energy & fatigue', libido: 'sex drive', mood: 'mood & motivation',
-      weight: 'weight & belly fat', sleep: 'sleep', strength: 'strength & muscle',
-      optimise: 'overall optimisation'
+      energy:   { h: "Tired by mid-afternoon, even after a night's sleep?",
+                  s: "Low testosterone can play a part, but poor sleep, low iron, thyroid problems and low mood are common causes too. This plan starts with what is most likely to help, whatever the cause." },
+      libido:   { h: "Less desire, or trouble with erections?",
+                  s: "These are two different problems. Desire often follows sleep, stress, medicines and mood. Erections often follow your blood vessels. Hormones are one possible cause of both." },
+      mood:     { h: "Flatter mood, less drive, a shorter fuse?",
+                  s: "Low testosterone and depression can look alike. Do not wait for a hormone answer before you get help with your mood." },
+      weight:   { h: "Weight settling around your middle?",
+                  s: "Extra weight lowers testosterone in many men, and losing it raises the level again. So the plan starts with food and muscle, not with a hormone." },
+      sleep:    { h: "Broken sleep that leaves you flat the next day?",
+                  s: "Testosterone rises while you sleep, and short nights can lower it. But first find out what is breaking your sleep." },
+      strength: { h: "Training, but not getting the strength you expect?",
+                  s: "For most men the answer is in the training, the food and the rest days. Hormones come last on the list." },
+      optimise: { h: "Feeling fine, and want to stay that way?",
+                  s: "You do not need to fix a hormone that is not broken. This plan looks after your strength, heart, sleep and balance for the long run." }
     },
     women: {
-      flushes: 'hot flushes & sweats', mood: 'mood & anxiety', cycles: 'changing cycles',
-      brainfog: 'brain fog', weight: 'weight changes', energy: 'energy & fatigue',
-      optimise: 'getting ahead'
+      young: {
+        flushes:  { h: "Hot flushes before 40 deserve a proper look.",
+                    s: "Menopause is not the usual cause at your age. Thyroid problems, some medicines, anxiety, an infection or early menopause can all do it, so start with a doctor." },
+        mood:     { h: "Mood swings, low days or anxiety that feel unlike you?",
+                    s: "Hormones can play a part, above all in the days before a period or after a birth. Stress, poor sleep and depression are common causes too, and all of them can be treated." },
+        cycles:   { h: "Periods that are irregular, heavy or missing?",
+                    s: "Before 40 this is rarely perimenopause. Pregnancy, PCOS, a thyroid problem, stress, hard training or eating too little are more likely." },
+        brainfog: { h: "Losing words and your train of thought?",
+                    s: "At your age the usual reasons are poor sleep, stress, low mood, low iron, a thyroid problem or a medicine. Most can be found and treated." },
+        weight:   { h: "Weight changing without a clear reason?",
+                    s: "Weight changes have many causes: sleep, stress, medicines, food and illness. PCOS and thyroid problems are worth a check if your periods have changed too." },
+        energy:   { h: "Tired in a way that rest does not fix?",
+                    s: "Low iron, poor sleep, stress and thyroid problems are common at your age. This plan helps you look in the right order." },
+        optimise: { h: "Feeling well, and want to stay that way?",
+                    s: "You do not need to balance hormones that are not out of balance. Strength, sleep and the right checks do more for you now." }
+      },
+      peri: {
+        flushes:  { h: "Hot flushes and night sweats disturbing your days and nights?",
+                    s: "They are among the most common signs of perimenopause and menopause. Good treatments exist, with and without hormones, so you do not have to sit it out." },
+        mood:     { h: "Mood swings, low days or anxiety that feel unlike you?",
+                    s: "The years around the last period can be harder on mood. That is a reason to get help early, not a reason to put up with it." },
+        cycles:   { h: "Periods becoming unpredictable, heavier or further apart?",
+                    s: "At your age this is often perimenopause. Some changes are normal, and some need a check. This plan explains which ones." },
+        brainfog: { h: "Losing words, names and your train of thought?",
+                    s: "Many women notice this in perimenopause. Research suggests that part of it is temporary, so it is worth looking for causes you can change." },
+        weight:   { h: "Weight settling around your middle?",
+                    s: "Around menopause the body gains fat and loses muscle faster, even when the scales move slowly. Keeping muscle matters most." },
+        energy:   { h: "Tired in a way that rest does not fix?",
+                    s: "Perimenopause can do this, often through broken sleep. Low iron, a thyroid problem and sleep apnoea feel the same, so check them too." },
+        optimise: { h: "Want to go into menopause in good shape?",
+                    s: "Know the early signs, build muscle and bone now, and keep up with your checks. That is most of the work." }
+      },
+      after: {
+        flushes:  { h: "Still having hot flushes or night sweats?",
+                    s: "They can go on for years after the last period, and treatment still works. Sweats that are new, or come with other symptoms, should be checked." },
+        mood:     { h: "Low mood or anxiety that feels unlike you?",
+                    s: "After menopause your hormones are steadier, so do not put a new low mood down to them. It deserves help in its own right." },
+        cycles:   { h: "Bleeding after menopause always needs a check.",
+                    s: "If a year has passed since your last period, any bleeding should be seen by a doctor, even once, even if it is light. Most women who bleed do not have cancer, but it has to be ruled out." },
+        brainfog: { h: "Losing words, names and your train of thought?",
+                    s: "Research suggests that the fog of perimenopause often lifts afterwards. So memory trouble that is new, or getting worse, is worth a check." },
+        weight:   { h: "Weight changing, or muscle slipping away?",
+                    s: "After menopause, keeping muscle does more for your health than chasing a number on the scales." },
+        energy:   { h: "Tired in a way that rest does not fix?",
+                    s: "Sleep apnoea becomes more common after menopause, and thyroid problems, low iron and heart trouble can feel like plain tiredness. Look for the cause first." },
+        optimise: { h: "Staying strong and independent after menopause",
+                    s: "Bone, muscle, heart and balance matter most now. All four respond to what you do each week, at any age." }
+      }
     }
   };
 
-  /* ---- 1) MIRROR: profilio veidrodis [track][goal] ----------------------- *
-   * headline laikomas trumpas ir be netikru skaiciu; amzius ir stage pridedami
-   * KODE (AGE_NOTE + STAGE_LEAD), kad isvengtume 42 ranka rasytu kombinaciju.  */
-  var MIRROR = {
+  var AGE_NOTE = {
     men: {
-      energy: {
-        headline: "Tired by mid-afternoon, even after a full night's sleep?",
-        sub: "Flagging energy is usually the first thing low testosterone takes, and it is one of the most fixable."
-      },
-      libido: {
-        headline: "Your drive isn't quite what it used to be, and you've noticed.",
-        sub: "Libido is one of the clearest signals of how your hormones are doing, and small, steady changes move it more than you would think."
-      },
-      mood: {
-        headline: "Flatter mood, less motivation, a shorter fuse than usual?",
-        sub: "Testosterone shapes mood and drive more than most men realise, and the basics below tend to lift them together."
-      },
-      weight: {
-        headline: "Weight creeping on around the middle, despite no real change?",
-        sub: "Belly fat and testosterone pull against each other, each one feeding the other, so breaking the loop pays you back twice."
-      },
-      sleep: {
-        headline: "Broken, shallow sleep that leaves you flat the next day?",
-        sub: "Most of your testosterone is made while you sleep, so poor nights hit harder than almost anything else."
-      },
-      strength: {
-        headline: "Putting in the work but not seeing the strength you expect?",
-        sub: "Testosterone, training and recovery work as a team, and progress follows once they are aligned."
-      },
-      optimise: {
-        headline: "Feeling fine, and want to keep it that way?",
-        sub: "Staying ahead is far easier than catching up, and a few simple levers keep your hormones working for you."
-      }
+      u30:      "A truly low testosterone level is uncommon in your 20s, and when it happens a doctor should look for the cause.",
+      '30s':    "In your 30s, sleep, weight, stress and medicines usually explain more than age.",
+      '40s':    "Testosterone falls slowly with age, but being in your 40s does not explain symptoms on its own.",
+      '50s':    "In your 50s, weight, illness and medicines matter as well as age.",
+      '60plus': "Past 60, strength, balance and heart health matter more than any hormone number."
+    }
+  };
+
+  /* ---- three priorities. kind: test | foundation | action ------------------ */
+  var L = {
+    move:    { title: "Move most days, lift twice a week", kind: 'action', src: ['who'], link: "/workout-generator",
+               why: "The World Health Organization advises at least 150 minutes of brisk activity a week, plus strength work on two days. Start small. If activity leaves you much worse for a day or more, stop and talk to a doctor." },
+    meals:   { title: "Build meals you can keep to", kind: 'foundation', src: ['whoDiet'], link: "/meal-plan-generator",
+               why: "Beans, whole grains, vegetables, fruit and a good source of protein fill you up. No single food burns belly fat." },
+    liftMood:{ title: "Lift something, walk somewhere", kind: 'foundation', src: ['ret', 'who'], link: "/questions/how-to-start-strength-training-after-40",
+               why: "In a review of trials, strength training eased symptoms of low mood, whether or not people got much stronger. It works alongside other treatment, not instead of it." },
+    cbti:    { title: "For long insomnia, ask for CBT-I", kind: 'action', src: ['cbti'], link: "/questions/how-to-sleep-better-after-40",
+               why: "This talking therapy helped people fall asleep about 19 minutes sooner across 20 trials, and the gain lasted. It is offered online in many countries." }
+  };
+  var LEVERS = {
+    men: {
+      energy: [
+        { title: "Look for the cause, not only for testosterone", kind: 'test', src: ['nTired', 'nThy', 'travMood'], link: "/mens-articles/thyroid-and-testosterone",
+          why: "Low iron, thyroid problems, diabetes, sleep apnoea, low mood and medicines are common causes. In a large trial, testosterone gave men with low levels only a small lift in energy." },
+        { title: "Give sleep a real chance", kind: 'foundation', src: ['sleepT'], link: "/questions/does-sleep-affect-testosterone",
+          why: "In a small study, a week of five-hour nights lowered daytime testosterone by 10% to 15% in young men. Short nights also make you tired, whatever your hormones do." },
+        L.move ],
+      libido: [
+        { title: "Treat erection problems as a health check", kind: 'test', src: ['ed', 'nED'], link: "/mens-articles/erectile-dysfunction-and-testosterone",
+          why: "They often appear before heart disease, because small blood vessels show trouble first. Ask for blood pressure, cholesterol and blood sugar checks as well as testosterone." },
+        { title: "Check the everyday causes of low desire", kind: 'foundation', src: ['nLibido'], link: "/medications-that-lower-libido",
+          why: "Stress, tiredness, low mood, alcohol, relationship worries and some medicines all lower desire. Ask before you stop a medicine." },
+        { title: "Look after your blood vessels", kind: 'action', src: ['nED', 'pelvic'], link: "/mens-articles/pelvic-floor-exercises-for-men",
+          why: "Daily activity, not smoking, less stress and a healthy weight are the first advice for erection problems. Pelvic floor exercises can help some men too." } ],
+      mood: [
+        { title: "Get help with your mood now", kind: 'test', src: ['travMood', 'nDep'], link: "/mens-articles/testosterone-and-depression",
+          why: "In a large trial, testosterone improved mood only a little in men with low levels. Talking therapy and medicines for depression work, so do not wait for a hormone answer." },
+        L.liftMood,
+        { title: "Ease your biggest strain", kind: 'action', src: ['ranger'], link: "/questions/does-stress-lower-testosterone",
+          why: "Extreme strain, with too little food and sleep, lowers testosterone. Everyday stress has not clearly been shown to, but it can wear down sleep and mood." } ],
+      weight: [
+        L.meals,
+        { title: "Keep your muscle while you lose fat", kind: 'action', src: ['who'], link: "/workout-generator",
+          why: "Strength work on two days a week protects muscle and helps you stay strong and mobile. Start at a level that suits you." },
+        { title: "Check your health, not only testosterone", kind: 'test', src: ['loseT'], link: "/questions/low-testosterone-weight-gain",
+          why: "In 24 studies, men who lost weight saw testosterone rise, and the more they lost, the more it rose. Ask about blood pressure and blood sugar first." } ],
+      sleep: [
+        { title: "Rule out sleep apnoea", kind: 'test', src: ['nApnoea', 'cpap'], link: "/mens-articles/sleep-apnoea-and-testosterone",
+          why: "Loud snoring, pauses in breathing and sleepiness by day point to it. It needs its own treatment, and treating it has not been shown to raise testosterone." },
+        { title: "Keep one wake-up time", kind: 'foundation', src: ['nInsom'], link: "/questions/how-to-sleep-better-after-40",
+          why: "The same wake-up time each day helps set your body clock. If you work shifts, keep the pattern as steady as the job allows." },
+        L.cbti ],
+      strength: [
+        { title: "Train regularly and add a little at a time", kind: 'foundation', src: ['lift'], link: "/mens-articles/does-lifting-increase-testosterone",
+          why: "Harder training over time builds strength. Testosterone rises for a short while after a session, but that rise does not explain the gains." },
+        { title: "Eat enough for your training", kind: 'action', src: ['red'], link: "/mens-articles/under-eating-and-testosterone",
+          why: "Eating too little for the work you do can lower testosterone and slow recovery. Spread protein over the day." },
+        { title: "Test only if there is a reason", kind: 'test', src: ['endo'], link: "/tools/testosterone-gains-quiz",
+          why: "Slow progress alone is rarely hormonal. Low desire, fewer morning erections or past steroid use are better reasons to ask for a test." } ],
+      optimise: [
+        { title: "Build strength and balance now", kind: 'action', src: ['who'], link: "/age-well",
+          why: "Do strength work on two days a week. From 65, add balance work on three days. Two short home tests on our Age Well page show where you stand." },
+        { title: "Keep the basics steady", kind: 'foundation', src: ['who', 'whoDiet'], link: "/questions/increase-testosterone-naturally",
+          why: "Regular sleep, daily movement, not smoking and mostly simple food protect your health at any testosterone level." },
+        { title: "Have the checks that matter", kind: 'test', src: ['endo', 'nCheck'], link: "/questions/do-i-have-low-testosterone",
+          why: "If you feel well, you do not need a testosterone test. Blood pressure, cholesterol, blood sugar and the cancer screening offered in your country tell you more." } ]
     },
     women: {
       flushes: {
-        headline: "Hot flushes and night sweats throwing off your days and nights?",
-        sub: "Flushes are one of the most common signs of the menopause transition, and a few targeted changes can take the edge off."
+        peri: [
+          { title: "Know the treatments that work", kind: 'test', src: ['ms', 'nice'], link: "/womens-articles/hot-flushes-night-sweats-what-helps",
+            why: "HRT is the most effective treatment, and it suits many women. Without hormones, talking therapy (CBT) and some prescribed medicines help. Supplements are not recommended, because trials do not show clear help." },
+          { title: "Make nights easier", kind: 'action', src: ['cbtMeno', 'ms'], link: "/womens-articles/menopause-sleep-hormones",
+            why: "A cool room, layers and a fan do not cure flushes, but they make nights more comfortable. CBT also improves sleep in menopause." },
+          { title: "Find your own pattern", kind: 'foundation', src: ['ms'], link: "/questions/what-helps-with-hot-flashes",
+            why: "Some women notice that alcohol, hot drinks or stress set a flush off. Avoiding triggers is not a proven treatment, so keep only the changes that help you." } ],
+        young: [
+          { title: "Find the cause first", kind: 'test', src: ['nEarly', 'nSweat', 'nHyper'], link: "/womens-articles/early-menopause-before-45",
+            why: "Ask about thyroid problems, your medicines and, if your periods have changed or stopped, early menopause. Early menopause needs treatment to protect your bones and heart." },
+          { title: "Keep a two-week record", kind: 'foundation', src: ['nSweat'], link: "/womens-articles/thyroid-or-hormones-women",
+            why: "Write down when flushes come, how long they last, your period dates, and any fever or weight loss. It makes the appointment far more useful." },
+          { title: "Make nights easier", kind: 'action', src: ['ms'], link: "/questions/how-to-sleep-better-after-40",
+            why: "A cool room, layers and a fan do not treat the cause, but they make nights more comfortable while you find it." } ]
       },
       mood: {
-        headline: "Mood swings, low patches or anxiety that feel unlike you?",
-        sub: "Shifting hormones can unsettle mood long before periods stop, and naming it is the first step toward steadying it."
+        peri: [
+          { title: "Ask for help early", kind: 'test', src: ['ucl', 'nice'], link: "/womens-articles/menopause-depression",
+            why: "Symptoms of depression are more common in perimenopause than before it. Talking therapy, medicines and, for some women, HRT can help." },
+          L.liftMood,
+          { title: "Protect your sleep", kind: 'action', src: ['cbtMeno', 'nInsom'], link: "/womens-articles/perimenopause-anxiety-mood",
+            why: "Broken nights make anxiety and low mood worse. If night sweats wake you, treat the sweats as well." } ],
+        young: [
+          { title: "See if it follows your cycle", kind: 'foundation', src: ['nPMDD'], link: "/womens-articles/pms-vs-pmdd",
+            why: "Note your mood and period dates for two cycles. Low mood that comes in the two weeks before a period and lifts once it starts may be PMS or PMDD, and both can be treated." },
+          { title: "Ask for help if it stays", kind: 'test', src: ['nDep'], link: "/womens-articles/cortisol-stress-hormones-women",
+            why: "Low mood on most days for two weeks deserves help, whatever your hormones do. So does low mood in the year after a birth." },
+          L.liftMood ],
+        after: [
+          { title: "Treat it as low mood, not as hormones", kind: 'test', src: ['nDep'], link: "/womens-articles/menopause-depression",
+            why: "Talking therapy and medicines work at every age. Ask for a check of your thyroid, your medicines and your sleep at the same time." },
+          L.liftMood,
+          { title: "Keep company and routine", kind: 'action', src: ['who'], link: "/age-well",
+            why: "Daily movement, a steady wake-up time and seeing people give the day a shape. Being active also eases symptoms of anxiety and low mood." } ]
       },
       cycles: {
-        headline: "Periods becoming unpredictable, heavier or further apart?",
-        sub: "Changing cycles are often the earliest sign of perimenopause, and tracking the pattern tells you a great deal."
+        peri: [
+          { title: "Write down dates and flow", kind: 'foundation', src: ['straw'], link: "/menopause-stage-quiz",
+            why: "Cycles that keep changing by seven days or more are the usual sign of early perimenopause. A gap of 60 days or more points to the later part." },
+          { title: "Know what is not normal", kind: 'test', src: ['cdcHeavy', 'aafp'], link: "/womens-articles/perimenopause-periods-heavy-irregular",
+            why: "Bleeding longer than seven days, between periods or after sex needs a check, even in perimenopause. Heavy periods can be treated." },
+          { title: "Watch your iron", kind: 'action', src: ['nIron'], link: "/womens-articles/iron-deficiency-heavy-periods-fatigue",
+            why: "Heavy periods are a common cause of low iron. Ask for a blood test with ferritin before you take iron tablets." } ],
+        young: [
+          { title: "Find the cause", kind: 'test', src: ['nIrreg', 'nMissed'], link: "/womens-articles/pcos-explained",
+            why: "Do a pregnancy test first if it is possible. Then ask about PCOS, your thyroid, and training or eating that may be too hard on you." },
+          { title: "Write down dates and flow", kind: 'foundation', src: ['nIrreg'], link: "/tools/ovulation-cycle-calculator",
+            why: "Three cycles of notes help a doctor choose the right tests: first day, number of days, how heavy, how painful." },
+          { title: "Watch your iron", kind: 'action', src: ['nIron'], link: "/womens-articles/iron-deficiency-heavy-periods-fatigue",
+            why: "Heavy periods are a common cause of low iron. Ask for a blood test with ferritin before you take iron tablets." } ],
+        after: [
+          { title: "Get any bleeding checked", kind: 'test', src: ['nPMB'], link: "/womens-articles/postmenopausal-bleeding",
+            why: "Thinning of the lining and small growths called polyps are the most common causes. A scan, and sometimes a small sample, shows the cause." },
+          { title: "Dryness and pain can be treated", kind: 'action', src: ['nice'], link: "/womens-articles/vaginal-dryness-intimacy-menopause",
+            why: "Vaginal oestrogen works for dryness and soreness, and very little of it reaches the rest of the body. Moisturisers and lubricants help too." },
+          { title: "Look after your bones", kind: 'foundation', src: ['bone', 'nOsteo'], link: "/womens-articles/bone-health-menopause-osteoporosis",
+            why: "Bone thins faster after menopause. Strength work, enough calcium and vitamin D, and not smoking all protect it." } ]
       },
       brainfog: {
-        headline: "Losing words, names and your train of thought lately?",
-        sub: "Brain fog is a real, common part of the hormone transition rather than a sign of decline, and it usually lifts as sleep and stress steady."
+        peri: [
+          { title: "Know that it often passes", kind: 'foundation', src: ['swanMind'], link: "/womens-articles/menopause-brain-fog",
+            why: "In a study of 2,362 women, learning slowed in perimenopause and, on average, recovered afterwards. Trouble that stays or gets worse should be checked." },
+          { title: "Check the common causes", kind: 'test', src: ['nThy', 'nB12', 'nApnoea'], link: "/womens-articles/thyroid-or-hormones-women",
+            why: "Thyroid problems, low iron, low vitamin B12, sleep apnoea, low mood and some medicines all cloud thinking." },
+          { title: "Sleep first, then one thing at a time", kind: 'action', src: ['cbtMeno'], link: "/womens-articles/menopause-sleep-hormones",
+            why: "Better nights often mean clearer days. Until then, lists and one task at a time take the pressure off." } ],
+        young: [
+          { title: "Check the common causes", kind: 'test', src: ['nThy', 'nIron', 'nB12'], link: "/womens-articles/iron-deficiency-heavy-periods-fatigue",
+            why: "Low iron, thyroid problems, low vitamin B12, low mood and some medicines all cloud thinking. Tell your doctor about heavy periods." },
+          { title: "Protect your sleep", kind: 'foundation', src: ['nInsom'], link: "/questions/how-to-sleep-better-after-40",
+            why: "Short or broken nights slow memory and attention in anyone. Keep one wake-up time for two weeks and see what changes." },
+          L.move ],
+        after: [
+          { title: "Have new memory trouble checked", kind: 'test', src: ['swanMind', 'nThy', 'nB12'], link: "/womens-articles/menopause-hrt-dementia-risk",
+            why: "Hearing loss, low mood, poor sleep, thyroid problems, low vitamin B12 and medicines can all be treated. See a doctor if it gets worse or gets in the way of daily life." },
+          { title: "Sleep first, then one thing at a time", kind: 'foundation', src: ['cbtMeno'], link: "/womens-articles/menopause-sleep-apnoea",
+            why: "Better nights often mean clearer days. Snoring and sleepiness by day are worth a check for sleep apnoea." },
+          L.move ]
       },
       weight: {
-        headline: "Weight settling around your middle that wasn't there before?",
-        sub: "Hormone shifts change where the body stores fat, even when little else has, so protecting muscle and sleep matters more now."
+        peri: [
+          { title: "Keep your muscle", kind: 'action', src: ['swanBody', 'who'], link: "/womens-articles/strength-training-midlife-hormones",
+            why: "In a long study, women gained fat and lost muscle faster around the last period. Strength work on two days a week pushes back." },
+          L.meals,
+          { title: "Look for other causes", kind: 'test', src: ['nHRTse'], link: "/womens-articles/does-hrt-cause-weight-gain",
+            why: "Thyroid problems, poor sleep and some medicines add weight. There is little evidence that most types of HRT do." } ],
+        young: [
+          L.meals,
+          { title: "Keep your muscle", kind: 'action', src: ['who'], link: "/workout-generator",
+            why: "Strength work on two days a week helps you keep muscle while you lose fat. Very strict diets can stop your periods." },
+          { title: "Look for other causes", kind: 'test', src: ['nIrreg'], link: "/womens-articles/pcos-explained",
+            why: "If your periods have changed or you have new facial hair or acne, ask about PCOS and your thyroid. Some medicines add weight too." } ]
       },
       energy: {
-        headline: "Running on empty in a way that rest doesn't seem to fix?",
-        sub: "Fatigue is one of the most common perimenopause symptoms, and one of the most overlooked."
+        peri: [
+          { title: "Check iron, thyroid and B12", kind: 'test', src: ['nIron', 'nThy', 'nB12'], link: "/womens-articles/iron-deficiency-heavy-periods-fatigue",
+            why: "If your periods are heavy, ask for ferritin as well as a blood count. Do not take iron without a test." },
+          { title: "Fix what breaks your sleep", kind: 'foundation', src: ['cbtMeno', 'nApnoea'], link: "/questions/waking-up-3am-perimenopause",
+            why: "Night sweats, worry and sleep apnoea each need their own answer. Treating the cause works better than another early night." },
+          L.move ],
+        young: [
+          { title: "Check iron and thyroid", kind: 'test', src: ['nIron', 'nThy'], link: "/womens-articles/iron-deficiency-heavy-periods-fatigue",
+            why: "Periods are a common cause of low iron. Ask for ferritin as well as a blood count, and do not take iron without a test." },
+          { title: "Give sleep a real chance", kind: 'foundation', src: ['nInsom'], link: "/womens-articles/adrenal-fatigue-myth",
+            why: "Keep one wake-up time for two weeks. 'Adrenal fatigue' is not a recognised illness, so do not pay for tests or powders sold for it." },
+          L.move ],
+        after: [
+          { title: "Check sleep apnoea, thyroid and iron", kind: 'test', src: ['nApnoea', 'nThy', 'nIron'], link: "/womens-articles/menopause-sleep-apnoea",
+            why: "Snoring, a dry mouth and sleepiness by day point to sleep apnoea. Low iron after menopause always needs a cause found." },
+          { title: "Keep one wake-up time", kind: 'foundation', src: ['cbtMeno'], link: "/womens-articles/menopause-sleep-hormones",
+            why: "A steady wake-up time helps set your body clock. CBT for insomnia works after menopause too." },
+          L.move ]
       },
       optimise: {
-        headline: "Want to get ahead of the hormone transition?",
-        sub: "Understanding what is coming, and laying the groundwork early, makes the whole journey smoother."
+        peri: [
+          { title: "Build muscle and bone now", kind: 'action', src: ['bone', 'who'], link: "/womens-articles/strength-training-midlife-hormones",
+            why: "Strength training helps protect bone after menopause, and it is easier to start before you need it. Two days a week is enough to begin." },
+          { title: "Know the early signs", kind: 'foundation', src: ['nice', 'straw'], link: "/womens-articles/perimenopause-first-signs",
+            why: "Changing periods, broken sleep and low mood often come before hot flushes. From 45, a doctor can usually tell without a blood test." },
+          { title: "Have the checks that matter", kind: 'test', src: ['nCheck'], link: "/womens-articles/menopause-heart-health",
+            why: "Blood pressure, cholesterol, blood sugar and the breast and cervical screening offered in your country tell you more than a hormone test." } ],
+        young: [
+          { title: "Build strength you can keep", kind: 'action', src: ['who'], link: "/workout-generator",
+            why: "Two days of strength work and 150 minutes of brisk activity a week are the best start for bone, heart and mood." },
+          { title: "Know your own cycle", kind: 'foundation', src: ['nIrreg'], link: "/womens-articles/menstrual-cycle-phases-explained",
+            why: "Knowing your usual pattern makes it easy to notice a change. You do not need to match food or training to each phase." },
+          { title: "Have the checks that matter", kind: 'test', src: ['nCheck'], link: "/womens-articles/should-you-test-your-hormones",
+            why: "Cervical screening and blood pressure tell you more than a hormone test. If you feel well, you do not need one." } ],
+        after: [
+          { title: "Train strength and balance", kind: 'action', src: ['bone', 'who'], link: "/age-well",
+            why: "Strength work helps protect bone. From 65, add balance work on three days a week. Two short home tests on our Age Well page show where you stand." },
+          { title: "Look after your heart and bones", kind: 'foundation', src: ['nOsteo', 'nCheck'], link: "/womens-articles/menopause-heart-health",
+            why: "Bone thins faster after menopause, and blood pressure and cholesterol often rise. Ask about your risk of both." },
+          { title: "Do not put up with dryness or leaks", kind: 'test', src: ['nice'], link: "/womens-articles/vaginal-dryness-intimacy-menopause",
+            why: "Dryness, pain during sex and bladder trouble are common after menopause and can be treated at any age." } ]
       }
     }
   };
 
-  /* STAGE_LEAD: pridedamas sakinys pagal "kur tu esi" (track-neutralus). */
-  var STAGE_LEAD = {
-    starting:        "You're just getting started, so we'll keep this simple and foundational.",
-    normal_but_off:  "You've been told things look 'normal' but you still feel off, and that gap is common and worth taking seriously.",
-    have_bloods:     "You've already got some bloodwork, so let's put it to use."
-  };
-
-  /* AGE_NOTE: faktinis, be pazadu; pinamas i sub. */
-  var AGE_NOTE = {
+  /* ---- see a doctor. First list: soon. Then: now. -------------------------- */
+  var NOW_HEART = "chest pain, or sudden trouble breathing";
+  var NOW_STROKE = "a drooping face, weakness on one side or trouble speaking";
+  var NOW_SELF = "thoughts of ending your life or hurting yourself";
+  var FLAGS = {
     men: {
-      u30:     "Low testosterone in your 20s usually points to sleep, stress or lifestyle rather than age.",
-      '30s':   "Testosterone begins its slow, roughly 1% a year drift in your 30s.",
-      '40s':   "By your 40s that slow decline tends to be felt, not just measured.",
-      '50s':   "In your 50s, lifestyle levers still move the needle more than most men expect.",
-      '60plus':"Past 60, the basics matter more than ever, and they still work."
+      energy:   { soon: ["tiredness that lasts more than a few weeks with no clear reason", "weight loss without trying, night sweats or breathlessness", "black or dark red stools. See a doctor the same day", "loud snoring, or pauses in your breathing at night"], now: [NOW_HEART], src: ['nTired', 'nApnoea'] },
+      libido:   { soon: ["erection problems that keep happening, because they can be an early sign of heart disease or diabetes", "a new bend, lump or pain", "a change that began with a new medicine"], now: ["chest pain during sex or exercise", "an erection that lasts more than three hours, or one hour if you have sickle cell disease"], src: ['nED', 'nPriap'] },
+      mood:     { soon: ["low mood or no interest in things, on most days for two weeks", "drinking or using drugs to cope", "trouble working, eating or sleeping because of how you feel"], now: [NOW_SELF], src: ['nDep'] },
+      weight:   { soon: ["losing weight without trying", "great thirst, passing a lot of urine or blurred sight. Go the same day if you also lose weight", "fast weight gain with swollen legs"], now: [NOW_HEART], src: ['nT2'] },
+      sleep:    { soon: ["loud snoring, gasping or pauses in your breathing", "falling asleep by day. Do not drive when you are sleepy", "poor sleep for months", "low mood together with poor sleep"], now: [NOW_HEART], src: ['nApnoea', 'nInsom'] },
+      strength: { soon: ["losing muscle or strength without a reason", "past or present use of steroids or SARMs. Tell the doctor; it changes the tests", "pain that stays after two weeks of rest"], now: [NOW_STROKE, "very dark urine with severe muscle pain after training", "chest pain or fainting during exercise"], src: ['nStroke', 'nHeart'] },
+      optimise: { soon: ["a new lump in a testicle", "blood in your urine or stools", "weight loss without trying", "erection problems that keep happening"], now: [NOW_HEART, NOW_STROKE], src: ['nED', 'nHeart'] }
     },
     women: {
-      u30:     "Hormone symptoms before your 30s often trace back to cycles, stress or thyroid.",
-      '30s':   "Perimenopause can quietly begin in your late 30s, earlier than most expect.",
-      '40s':   "Your 40s are peak perimenopause years, even with regular periods.",
-      '50s':   "Around your 50s the menopause transition is usually in full swing.",
-      '60plus':"Post-menopause, the focus shifts to protecting long-term health."
+      flushes:  { soon: ["night sweats with fever, weight loss or a cough that stays", "flushes that stop you sleeping or working", "flushes before the age of 45"], now: [NOW_HEART], src: ['nSweat', 'nEarly'] },
+      mood:     { soon: ["low mood or no interest in things, on most days for two weeks", "low mood in the year after a birth", "drinking or using drugs to cope"], now: [NOW_SELF, "strange beliefs, confusion or no sleep at all in the weeks after a birth"], src: ['nDep'] },
+      cycles:   { soon: ["bleeding for more than seven days, between periods or after sex", "no period for three months when you are not pregnant", "pain that stops you doing things"], now: ["soaking a pad or tampon every hour for two hours in a row", "fainting, or strong pain low on one side when you could be pregnant"], src: ['aafp', 'cdcHeavy', 'nMissed'] },
+      brainfog: { soon: ["memory trouble that is getting worse, or gets in the way of daily life", "getting lost in places you know", "fog with very heavy periods or great tiredness"], now: ["sudden confusion", NOW_STROKE, "a sudden, severe headache"], src: ['nConf', 'nStroke'] },
+      weight:   { soon: ["losing weight without trying", "a swollen belly, or feeling full quickly, about 12 times a month or more", "great thirst or passing a lot of urine. Go the same day if you also lose weight"], now: [NOW_HEART], src: ['nOvary', 'nT2'] },
+      energy:   { soon: ["tiredness that lasts more than a few weeks with no clear reason", "very heavy periods", "weight loss without trying, night sweats or breathlessness", "loud snoring, or pauses in your breathing at night"], now: [NOW_HEART], src: ['nTired', 'nIron'] },
+      optimise: { soon: ["a new lump or change in a breast", "a swollen belly, or feeling full quickly, about 12 times a month or more", "weight loss without trying"], now: [NOW_HEART, NOW_STROKE], src: ['nOvary', 'nHeart'] }
+    }
+  };
+  /* added in front of the list */
+  var FLAG_LIFE = {
+    after: { t: "any bleeding more than a year after your last period, even once", src: 'nPMB' },
+    early: { t: "periods that stopped before 45. Ask to be checked for early menopause", src: 'nEarly' },
+    sixty: { t: "any bleeding at your age, even if it seems regular, unless it is an expected bleed on HRT", src: 'nPMB' }
+  };
+
+  /* ---- tests and treatment: by stage, and for women by life stage ---------- */
+  var STAGES = ['starting', 'normal_but_off', 'have_bloods', 'on_treatment'];
+  var STAGE_LABEL = {
+    men:   { starting: 'No tests yet', normal_but_off: 'Tests were normal', have_bloods: 'Have results', on_treatment: 'On testosterone' },
+    women: { starting: 'No tests yet', normal_but_off: 'Tests were normal', have_bloods: 'Have results', on_treatment: 'On HRT' }
+  };
+  var TEST = {
+    men: {
+      starting: { title: "Do you need a testosterone test?",
+        body: "Ask about one if you have had low desire or fewer morning erections for weeks, with or without tiredness or low mood. The test is total testosterone, in the morning, before you eat. One low result is not enough. It has to be repeated on another morning.",
+        src: ['endo'], links: ["/testosterone-blood-test", "/questions/do-i-have-low-testosterone"] },
+      starting_well: { title: "Do you need a testosterone test?",
+        body: "No. Guidelines advise against testing healthy men who have no symptoms. If that changes, ask for total testosterone in the morning, before you eat.",
+        src: ['endo'], links: ["/questions/do-i-have-low-testosterone", "/questions/normal-testosterone-levels-by-age"] },
+      normal_but_off: { title: "Normal result, still unwell?",
+        body: "A clearly normal result makes low testosterone unlikely, but it does not explain how you feel. If the number was close to the lower limit, or your SHBG is unusual, ask about free testosterone. If not, look for other causes: sleep apnoea, thyroid, low iron, diabetes, low mood, medicines.",
+        src: ['endo'], links: ["/questions/what-is-free-testosterone", "/mens-articles/thyroid-and-testosterone"] },
+      have_bloods: { title: "Reading your results",
+        body: "Check three things. Was it a morning sample? Had you eaten? Was a low result repeated on another day? Free testosterone helps when the total is borderline or SHBG is unusual. Treatment is for symptoms plus clearly low results, not for a number alone.",
+        src: ['endo'], links: ["/tools/free-testosterone-calculator", "/how-to-read-blood-test-results", "/questions/what-is-shbg"] },
+      on_treatment: { title: "Already on testosterone?",
+        body: "Keep your check-ups: testosterone level, red blood cells and, in older men, prostate, above all in the first year. Do not change the dose yourself. If nobody prescribed it, tell a doctor. It changes the tests and the advice. Tell your doctor if you want children, because treatment can stop sperm production.",
+        src: ['endo', 'trtSafe'], links: ["/mens-articles/trt-side-effects", "/mens-articles/trt-and-fertility", "/mens-articles/trt-before-and-after"] }
+    },
+    women: {
+      young: {
+        starting: { title: "Do you need a hormone test?",
+          body: "A wide hormone panel rarely helps. If periods are irregular or missing, a doctor usually starts with a pregnancy test, thyroid and a few chosen hormones. If they have stopped for three months, ask to be seen. The pill and the hormonal coil can hide the answer.",
+          src: ['nMissed', 'nIrreg'], links: ["/womens-articles/should-you-test-your-hormones", "/womens-articles/low-oestrogen-symptoms"] },
+        normal_but_off: { title: "Normal results, still unwell?",
+          body: "A normal hormone result is good news, but it does not explain how you feel. Ask whether thyroid, ferritin (iron stores) and vitamin B12 were checked, and talk about sleep, stress, mood and medicines.",
+          src: ['nTired'], links: ["/womens-articles/thyroid-or-hormones-women", "/womens-articles/iron-deficiency-heavy-periods-fatigue"] },
+        have_bloods: { title: "Reading your results",
+          body: "Some hormone results only make sense with the day of your cycle, so write it next to each number. The pill and the hormonal coil change them too. Look first at thyroid, blood count and ferritin, and take the results to your doctor.",
+          src: ['nIrreg'], links: ["/womens-articles/should-you-test-your-hormones", "/womens-articles/menstrual-cycle-phases-explained"] },
+        on_treatment: { title: "Already on hormone treatment?",
+          body: "HRT at your age is usually for early menopause. Most women are advised to stay on it until the usual age of menopause, because it protects bones and heart. Keep your yearly review, and ask before you stop.",
+          src: ['poi', 'nEarly'], links: ["/womens-articles/early-menopause-before-45", "/womens-articles/hrt-side-effects"] }
+      },
+      peri: {
+        starting: { title: "Do you need a blood test?",
+          body: "Often not. From 45, guidelines say a doctor can recognise perimenopause from your symptoms and periods. Between 40 and 45 a test can sometimes help. The pill, a hormonal coil and HRT can hide the answer.",
+          src: ['nice'], links: ["/questions/am-i-in-perimenopause", "/perimenopause-blood-test"] },
+        normal_but_off: { title: "Normal results, still unwell?",
+          body: "Hormone levels swing from day to day in perimenopause, so a normal result does not rule it out. Ask whether thyroid and ferritin (iron stores) were checked too. Treatment can be offered for symptoms, without a 'proof' in the blood.",
+          src: ['nice', 'nTired'], links: ["/womens-articles/perimenopause-diagnosis-2026", "/womens-articles/thyroid-or-hormones-women"] },
+        have_bloods: { title: "Reading your results",
+          body: "One FSH or oestrogen result is a snapshot, because levels can change within days. From 45 your symptoms and periods say more. Look at the thyroid, iron and blood sugar results with the same care.",
+          src: ['nice'], links: ["/perimenopause-blood-test", "/womens-articles/perimenopause-vs-menopause"] },
+        on_treatment: { title: "Already on HRT?",
+          body: "Early side effects often settle within three months. Have a review then, and once a year after that. Spotting is common at first. Report it if it lasts more than six months after you start, or three months after a change, if it gets heavier, or if it starts after a time without any. If you have a womb, you need a progestogen with oestrogen patches, gel, spray or tablets.",
+          src: ['nice', 'nHRTse'], links: ["/womens-articles/hrt-side-effects", "/womens-articles/hrt-patches-gel-spray-or-tablets", "/womens-articles/hrt-progestogen-options"] }
+      },
+      after: {
+        starting: { title: "Which tests are worth it now?",
+          body: "You do not need a hormone test to know that you are past menopause. More useful now: blood pressure, cholesterol, blood sugar, thyroid, a blood count if you are tired, and a check of your bone risk.",
+          src: ['nice', 'nOsteo'], links: ["/womens-articles/bone-health-menopause-osteoporosis", "/womens-articles/menopause-heart-health"] },
+        normal_but_off: { title: "Normal results, still unwell?",
+          body: "Low hormone levels are expected after menopause and do not explain everything. Ask about sleep apnoea, thyroid, iron, vitamin B12, low mood and your medicines. Symptoms of menopause can still be treated.",
+          src: ['nTired', 'nApnoea'], links: ["/womens-articles/menopause-sleep-apnoea", "/womens-articles/menopause-autoimmune"] },
+        have_bloods: { title: "Reading your results",
+          body: "High FSH and low oestrogen are normal after menopause, so they need no treatment by themselves. Look first at blood pressure, cholesterol, blood sugar, thyroid and blood count.",
+          src: ['nice'], links: ["/womens-articles/menopause-heart-health", "/womens-articles/menopause-and-diabetes-risk"] },
+        on_treatment: { title: "Already on HRT?",
+          body: "Have a review once a year, and talk about whether the dose and type still suit you. Report any bleeding you do not expect. You do not have to stop at a fixed age, but it should be a decision you make with your doctor.",
+          src: ['nice', 'nHRTse'], links: ["/womens-articles/stopping-hrt", "/womens-articles/hrt-side-effects"] }
+      }
     }
   };
 
-  /* ---- 2) LEVER_MAP[track][goal] = 3 svertai ----------------------------- *
-   * kind: 'foundation' | 'test' | 'action' (naudojama perrikiavimui pagal stage)*/
-  var LEVER_MAP = {
+  /* ---- what to ask at the appointment -------------------------------------- */
+  var ASK = {
     men: {
-      energy: [
-        { title: "Protect deep sleep", kind: 'foundation', why: "Most of your testosterone is made during deep sleep, and tired-but-normal almost always traces back here first.", link: "/questions/does-sleep-affect-testosterone" },
-        { title: "Confirm the real number", kind: 'test', why: "A standard panel often measures total testosterone alone, and free T plus SHBG is where low energy usually hides.", link: "/questions/what-is-free-testosterone" },
-        { title: "Move daily, lift twice a week", kind: 'action', why: "Strength work is one of the most reliable natural ways to support testosterone and energy.", link: "/questions/increase-testosterone-naturally" }
-      ],
-      libido: [
-        { title: "Sort your sleep and stress", kind: 'foundation', why: "Both quietly flatten libido, and both respond quickly once you protect them.", link: "/questions/does-stress-lower-testosterone" },
-        { title: "Check your testosterone", kind: 'test', why: "A clear number tells you whether the change is hormonal or something else.", link: "/questions/low-testosterone-symptoms" },
-        { title: "Train and eat for hormones", kind: 'action', why: "Strength work and the right foods support the hormones behind drive.", link: "/questions/increase-testosterone-naturally" }
-      ],
-      mood: [
-        { title: "Daylight and movement daily", kind: 'foundation', why: "Both lift mood directly and support healthy testosterone at the same time.", link: "/questions/increase-testosterone-naturally" },
-        { title: "Rule the number in or out", kind: 'test', why: "Knowing your testosterone helps separate a hormonal dip from everything else.", link: "/questions/low-testosterone-symptoms" },
-        { title: "Tackle your biggest stressor", kind: 'action', why: "Chronic stress and testosterone work against each other.", link: "/questions/does-stress-lower-testosterone" }
-      ],
-      weight: [
-        { title: "Build meals around protein", kind: 'foundation', why: "Protein protects muscle and steadies appetite, which keeps your hormones in a better place.", link: "/questions/foods-that-lower-testosterone" },
-        { title: "Check your testosterone", kind: 'test', why: "Low testosterone and stubborn belly fat often travel together.", link: "/questions/low-testosterone-weight-gain" },
-        { title: "Lift to protect muscle", kind: 'action', why: "Muscle is metabolically active and supports healthy testosterone.", link: "/questions/does-lifting-increase-testosterone" }
-      ],
-      sleep: [
-        { title: "Anchor your body clock", kind: 'foundation', why: "A fixed wake time and morning daylight steady the sleep your hormones depend on.", link: "/questions/does-sleep-affect-testosterone" },
-        { title: "Protect the last hour", kind: 'action', why: "Alcohol and late screens wreck deep sleep, the window where testosterone is made.", link: "/questions/does-alcohol-lower-testosterone" },
-        { title: "Check what's underneath", kind: 'test', why: "If sleep is sorted and you are still flat, a blood test is the sensible next step.", link: "/questions/how-long-to-raise-testosterone" }
-      ],
-      strength: [
-        { title: "Progressive strength training", kind: 'foundation', why: "Lifting that gradually gets harder is the strongest natural lever for muscle and testosterone.", link: "/questions/does-lifting-increase-testosterone" },
-        { title: "Eat and recover for growth", kind: 'action', why: "Protein and proper recovery are where strength is actually built.", link: "/questions/does-testosterone-build-muscle" },
-        { title: "Know your baseline", kind: 'test', why: "A testosterone reading helps explain stalled progress.", link: "/questions/increase-testosterone-naturally" }
-      ],
-      optimise: [
-        { title: "Sleep, daylight, movement", kind: 'foundation', why: "The unglamorous basics move testosterone more than any supplement.", link: "/questions/increase-testosterone-naturally" },
-        { title: "Know your numbers", kind: 'test', why: "A baseline today makes every future change measurable.", link: "/questions/normal-testosterone-levels-by-age" },
-        { title: "Train with intent", kind: 'action', why: "Two or three strength sessions a week keep your hormones working for you.", link: "/questions/does-lifting-increase-testosterone" }
-      ]
+      energy:   ["Could this be low iron, thyroid, diabetes or sleep apnoea?", "Could one of my medicines make me tired?", "Do I need a morning testosterone test, and if it is low, a second one?"],
+      libido:   ["Should we check my blood pressure, cholesterol and blood sugar?", "Could a medicine or my mood be behind this?", "Which treatments are safe with my other medicines?"],
+      mood:     ["Could this be depression, and what treatment do you suggest?", "Could my sleep, alcohol or a medicine make it worse?", "Is there a reason to test my testosterone as well?"],
+      weight:   ["Can we check my blood pressure, blood sugar and liver?", "Could a medicine be adding weight?", "Should I lose, keep or gain weight, and what support is there?"],
+      sleep:    ["Should I be tested for sleep apnoea?", "Can I get talking therapy for insomnia (CBT-I)?", "Could a medicine, pain or getting up to pee be waking me?"],
+      strength: ["Is there a medical reason for my loss of strength?", "Do my symptoms justify a morning testosterone test?", "Is heavy training safe with my health and medicines?"],
+      optimise: ["Is my blood pressure, cholesterol and blood sugar where it should be?", "Which health checks are due at my age?", "Is there anything in my family history to act on?"]
     },
     women: {
-      flushes: [
-        { title: "Find and ease your triggers", kind: 'foundation', why: "Alcohol, caffeine, heat and stress are common flush triggers, and small changes add up.", link: "/questions/what-helps-with-hot-flashes" },
-        { title: "Cool your sleep environment", kind: 'action', why: "Night sweats ease when the bedroom is cool and bedding is layered.", link: "/questions/menopause-night-sweats" },
-        { title: "Know your proven options", kind: 'test', why: "HRT is the most effective option for flushes, and worth understanding even if you choose not to use it.", link: "/questions/hrt-benefits" }
-      ],
-      mood: [
-        { title: "Steady sleep and daylight", kind: 'foundation', why: "Both stabilise mood directly while hormones are in flux.", link: "/questions/balance-hormones-naturally" },
-        { title: "Move your body most days", kind: 'action', why: "Regular movement is one of the most reliable mood levers in perimenopause.", link: "/questions/menopause-fatigue" },
-        { title: "Know when to seek support", kind: 'test', why: "Persistent low mood or anxiety deserves a proper conversation about your options.", link: "/questions/can-perimenopause-cause-anxiety" }
-      ],
-      cycles: [
-        { title: "Track your pattern", kind: 'foundation', why: "A simple record of your cycle and symptoms reveals what is actually happening.", link: "/questions/am-i-in-perimenopause" },
-        { title: "Support steady blood sugar", kind: 'action', why: "Balanced meals smooth out some of the swings that come with changing cycles.", link: "/questions/balance-hormones-naturally" },
-        { title: "Understand your stage", kind: 'test', why: "Knowing whether this is perimenopause guides everything else.", link: "/questions/perimenopause-vs-menopause" }
-      ],
-      brainfog: [
-        { title: "Protect your sleep", kind: 'foundation', why: "Fog usually lifts most when sleep steadies, so this comes first.", link: "/questions/menopause-brain-fog" },
-        { title: "Single-task and offload", kind: 'action', why: "One thing at a time, with notes and reminders, works with your brain rather than against it.", link: "/questions/balance-hormones-naturally" },
-        { title: "Rule out the usual suspects", kind: 'test', why: "Thyroid, iron and B12 can mimic hormonal fog and are worth checking.", link: "/questions/perimenopause-vs-menopause" }
-      ],
-      weight: [
-        { title: "Protein at every meal", kind: 'foundation', why: "Protein protects the muscle that keeps your metabolism ticking.", link: "/questions/menopause-weight-gain" },
-        { title: "Add gentle strength work", kind: 'action', why: "Muscle matters more than ever as hormones shift.", link: "/questions/best-diet-for-menopause" },
-        { title: "Look at the whole picture", kind: 'test', why: "Sleep, stress and thyroid all influence midlife weight, not just diet.", link: "/questions/balance-hormones-naturally" }
-      ],
-      energy: [
-        { title: "Anchor your sleep", kind: 'foundation', why: "Steady sleep is the foundation that fatigue recovers from.", link: "/questions/menopause-fatigue" },
-        { title: "Move gently and often", kind: 'action', why: "Light, regular movement lifts energy more than rest alone.", link: "/questions/balance-hormones-naturally" },
-        { title: "Check the common causes", kind: 'test', why: "Iron, thyroid and B12 are worth ruling out when fatigue lingers.", link: "/questions/supplements-for-menopause" }
-      ],
-      optimise: [
-        { title: "Sleep, daylight, movement", kind: 'foundation', why: "The basics carry you through the transition more than anything else.", link: "/questions/balance-hormones-naturally" },
-        { title: "Understand your stage", kind: 'test', why: "Knowing where you are in the transition shapes every choice.", link: "/questions/am-i-in-perimenopause" },
-        { title: "Build strength early", kind: 'action', why: "Protecting muscle and bone now pays off for decades.", link: "/questions/best-diet-for-menopause" }
-      ]
+      flushes:  ["Is HRT safe for me, and which type?", "What are my options without hormones?", "Could my thyroid or a medicine cause this?"],
+      mood:     ["Could this be depression, PMDD or part of menopause?", "What treatment do you suggest, and how soon should it help?", "Should we check my thyroid and iron?"],
+      cycles:   ["What could be changing my periods?", "Do I need a scan or blood tests?", "Should we check my iron, including ferritin?"],
+      brainfog: ["Can we check thyroid, iron and vitamin B12?", "Could a medicine, low mood or poor sleep be behind this?", "When should I come back if it does not improve?"],
+      weight:   ["Can we check my thyroid and blood sugar?", "Could a medicine be adding weight?", "Should I lose, keep or gain weight, and what support is there?"],
+      energy:   ["Can we check a blood count, ferritin and thyroid?", "Could I have sleep apnoea?", "Could one of my medicines make me tired?"],
+      optimise: ["Is my blood pressure, cholesterol and blood sugar where it should be?", "Which screening is offered at my age?", "How strong are my bones likely to be?"]
     }
   };
 
-  /* ---- 3) FOODS biblioteka (tagged) -------------------------------------- *
-   * track: 'men' | 'women' | 'both' · goals[] · score 0-100 · limit? · slug?  *
-   * slug == null -> linkina i /foods (kol nezinome realiu Foods CMS slug'u).  */
-  var FOODS = [
-    // --- bendri (both) ---
-    { name: "Oily fish (salmon, mackerel, sardines)", score: 95, track: 'both', goals: ['energy','mood','brainfog','sleep','cycles','libido','optimise'], slug: null },
-    { name: "Eggs",                 score: 92, track: 'both', goals: ['energy','strength','brainfog','optimise'], slug: null },
-    { name: "Leafy greens (spinach, kale)", score: 88, track: 'both', goals: ['sleep','energy','flushes','brainfog','optimise'], slug: null },
-    { name: "Berries",              score: 84, track: 'both', goals: ['brainfog','mood','optimise'], slug: null },
-    { name: "Avocado",              score: 83, track: 'both', goals: ['energy','mood','weight','optimise'], slug: null },
-    { name: "Extra-virgin olive oil", score: 85, track: 'both', goals: ['mood','libido','optimise'], slug: null },
-    { name: "Brazil nuts",          score: 82, track: 'both', goals: ['strength','libido','optimise'], slug: null },
-    { name: "Pumpkin seeds",        score: 81, track: 'both', goals: ['sleep','strength','cycles','optimise'], slug: null },
-    { name: "Greek yoghurt",        score: 80, track: 'both', goals: ['weight','strength','optimise'], slug: null },
-    { name: "Lentils & legumes",    score: 82, track: 'both', goals: ['weight','energy','cycles','optimise'], slug: null },
-    { name: "Broccoli & cruciferous veg", score: 84, track: 'both', goals: ['weight','cycles','optimise'], slug: null },
-    { name: "Fermented foods (kefir, kimchi)", score: 79, track: 'both', goals: ['weight','brainfog','optimise'], slug: null },
-    { name: "Dark chocolate (85%+)", score: 76, track: 'both', goals: ['mood','sleep','optimise'], slug: null },
-    // --- vyrams ---
-    { name: "Oysters",              score: 90, track: 'men', goals: ['libido','strength','optimise'], slug: null },
-    { name: "Lean red meat",        score: 84, track: 'men', goals: ['strength','energy','optimise'], slug: null },
-    { name: "Pomegranate",          score: 78, track: 'men', goals: ['libido','optimise'], slug: null },
-    { name: "Garlic",               score: 74, track: 'men', goals: ['libido','optimise'], slug: null },
-    // --- moterims ---
-    { name: "Ground flaxseed",      score: 88, track: 'women', goals: ['flushes','cycles','optimise'], slug: null },
-    { name: "Oats",                 score: 83, track: 'women', goals: ['sleep','weight','energy','optimise'], slug: null },
-    { name: "Almonds",              score: 82, track: 'women', goals: ['flushes','brainfog','weight','optimise'], slug: null },
-    { name: "Edamame & soy",        score: 80, track: 'women', goals: ['flushes','cycles','optimise'], slug: null },
-    { name: "Sesame seeds & tahini", score: 80, track: 'women', goals: ['cycles','flushes','optimise'], slug: null },
-    // --- riboti (limit) ---
-    { name: "Sugary drinks & refined sugar", score: 26, track: 'both', goals: ['weight','energy','mood'], limit: true, slug: null },
-    { name: "Ultra-processed foods", score: 22, track: 'both', goals: ['weight','energy'], limit: true, slug: null },
-    { name: "Alcohol",              score: 18, track: 'both', goals: ['sleep','flushes','energy'], limit: true, slug: null },
-    { name: "Processed & cured meats", score: 30, track: 'men', goals: ['optimise'], limit: true, slug: null },
-    { name: "Excess or late caffeine", score: 34, track: 'women', goals: ['flushes','sleep'], limit: true, slug: null }
-  ];
-
-  /* ---- 4) TOOL_MAP[track][stage] + TOOL_DETAILS -------------------------- */
-  /* PRIMARY_MAP[track][stage] -> href of the tool that must lead the plan.
-     Revives the 3rd question, which NX.tools() previously ignored. */
-  var PRIMARY_MAP = {
+  /* ---- food ---------------------------------------------------------------- */
+  var FOOD = {
     men: {
-      starting:       '/testosterone-test',
-      normal_but_off: '/testosterone-levels-by-age',
-      have_bloods:    '/tools/free-testosterone-calculator'
+      energy:   { eat: ['oats', 'lentils', 'eggs', 'spinach', 'salmon', 'apples'], ease: ['energy-drinks', 'sugary-drinks', 'alcohol'], note: "Regular meals with fibre and protein keep you going longer than sugar or caffeine." },
+      libido:   { eat: ['extra-virgin-olive-oil', 'beans', 'salmon', 'walnuts', 'tomatoes', 'beets'], ease: ['alcohol', 'ultra-processed-foods', 'processed-meat'], note: "What is good for your heart is good for your erections. No food works like a medicine." },
+      mood:     { eat: ['sardines', 'beans', 'walnuts', 'spinach', 'blueberries', 'oats'], ease: ['alcohol', 'energy-drinks', 'ultra-processed-foods'], note: "Simple, regular meals help on bad days. Food supports treatment for low mood. It does not replace it." },
+      weight:   { eat: ['lentils', 'greek-yogurt', 'eggs', 'broccoli', 'apples', 'potatoes'], ease: ['sugary-drinks', 'beer', 'ultra-processed-foods'], note: "These fill you up for few calories. Drinks are often the easiest thing to change." },
+      sleep:    { eat: ['oats', 'kiwi', 'bananas', 'greek-yogurt', 'chamomile-tea', 'beans'], ease: ['alcohol', 'coffee', 'energy-drinks'], note: "Coffee is fine earlier in the day. Alcohol makes you sleepy, then breaks the night." },
+      strength: { eat: ['eggs', 'chicken', 'cottage-cheese', 'tuna', 'potatoes', 'lentils'], ease: ['alcohol', 'pre-workout-stimulants', 'ultra-processed-foods'], note: "Protein at each meal, and enough carbohydrate to train on." },
+      optimise: { eat: ['beans', 'salmon', 'extra-virgin-olive-oil', 'broccoli', 'walnuts', 'barley'], ease: ['ultra-processed-foods', 'sugary-drinks', 'alcohol'], note: "Mostly simple food, with plants, beans and fish, is the pattern with the best evidence for a long, healthy life." }
     },
     women: {
-      starting:       '/menopause-stage-quiz',
-      normal_but_off: '/menopause-stage-quiz',
-      have_bloods:    '/perimenopause-blood-test'
+      flushes:  { eat: ['soy-tofu', 'oats', 'beans', 'salmon', 'broccoli', 'milk'], ease: ['alcohol', 'sugary-drinks', 'ultra-processed-foods'], note: "Soya foods are a good source of protein. Trials do not clearly show that they ease flushes." },
+      mood:     { eat: ['salmon', 'walnuts', 'beans', 'spinach', 'blueberries', 'oats'], ease: ['alcohol', 'energy-drinks', 'ultra-processed-foods'], note: "Simple, regular meals help on bad days. Food supports treatment for low mood. It does not replace it." },
+      cycles:   { eat: ['lentils', 'red-peppers', 'grass-fed-beef', 'spinach', 'eggs', 'citrus'], ease: ['alcohol', 'sugary-drinks', 'ultra-processed-foods'], note: "These give you iron, and the vitamin C in peppers and citrus helps you absorb iron from plants." },
+      brainfog: { eat: ['salmon', 'blueberries', 'walnuts', 'eggs', 'spinach', 'oats'], ease: ['alcohol', 'sugary-drinks', 'ultra-processed-foods'], note: "No food clears brain fog, but regular meals help you think straight through the day." },
+      weight:   { eat: ['greek-yogurt', 'lentils', 'eggs', 'broccoli', 'apples', 'cabbage'], ease: ['sugary-drinks', 'alcohol', 'ultra-processed-foods'], note: "These fill you up for few calories, and the protein helps you keep muscle." },
+      energy:   { eat: ['oats', 'lentils', 'eggs', 'spinach', 'citrus', 'salmon'], ease: ['energy-drinks', 'sugary-drinks', 'alcohol'], note: "Regular meals with fibre and protein keep you going longer than sugar or caffeine." },
+      optimise: { eat: ['greek-yogurt', 'beans', 'salmon', 'soy-tofu', 'broccoli', 'almonds'], ease: ['ultra-processed-foods', 'sugary-drinks', 'alcohol'], note: "Mostly simple food, with enough calcium and protein for bone and muscle." }
+    }
+  };
+  var FOOD_AFTER_CYCLES = { eat: ['milk', 'greek-yogurt', 'sardines', 'kale', 'almonds', 'beans'], ease: ['alcohol', 'sugary-drinks', 'ultra-processed-foods'], note: "These give you calcium and protein, which your bones and muscles need after menopause." };
+
+  /* ---- supplements: what it can do for THIS goal --------------------------- *
+   * v: low = only if a test shows you are low, small = small or unsure help,
+   *    good = well shown for this use.                                          */
+  var SUPP = {
+    men: {
+      energy:   { list: [['vitamin-b12', 'risk', "Helps if your level is low. Vegans need it. It gives no extra energy if your level is fine."], ['vitamin-d3-k2', 'winter', "Worth taking in winter or if you are low. It will not wake you up."]], skip: ['ginseng', 'proprietary-blends'] },
+      libido:   { list: [['l-citrulline', 'small', "May help mild erection problems a little."], ['maca', 'small', "May raise desire a little. It does not raise testosterone."], ['zinc', 'low', "Helps only if you are low in zinc."]], skip: ['tongkat-ali', 'tribulus'] },
+      mood:     { list: [['vitamin-d3-k2', 'winter', "Take it if you are low. It is not a treatment for depression."]], skip: ['dhea', 'pregnenolone'] },
+      weight:   { list: [['creatine', 'good', "Helps you build muscle when you lift. It does not burn fat."]], skip: ['forskolin', 'proprietary-blends'] },
+      sleep:    { list: [['magnesium', 'small', "May help a little if your diet is low in it."]], skip: ['zma', 'proprietary-blends'] },
+      strength: { list: [['creatine', 'good', "The best proven supplement for strength, if you train."], ['vitamin-d3-k2', 'winter', "Worth taking if you are low. More does not add strength."]], skip: ['turkesterone', 'ecdysterone'] },
+      optimise: { list: [['vitamin-d3-k2', 'winter', "Useful in winter or with little sun."], ['creatine', 'good', "Worth it if you lift weights."]], skip: ['tribulus', 'proprietary-blends'] }
+    },
+    women: {
+      flushes:  { list: [['phytoestrogens', 'weak', "Trials are mixed. After breast cancer, ask your cancer team first."], ['vitamin-e', 'weak', "A very small effect. Not for years of use."]], skip: ['black-cohosh', 'evening-primrose-oil'] },
+      mood:     { list: [['saffron', 'small', "Small trials suggest it eases PMS and mild low mood."], ['st-johns-wort', 'ask', "Do not treat depression with it on your own. It can make the pill fail and clashes with many medicines, antidepressants included."]], skip: ['adaptogen-blends', 'hormone-balancing-blends'] },
+      cycles:   { list: [['iron', 'low', "Only if a blood test shows that you are low."], ['inositol', 'small', "For PCOS only. Ask first if you are trying for a baby."], ['vitex', 'small', "May ease PMS. Not with the pill, in pregnancy or after breast cancer."]], skip: ['wild-yam', 'dong-quai'] },
+      brainfog: { list: [['vitamin-b12-women', 'risk', "Helps if your level is low, for example on a vegan diet or metformin."], ['creatine-women', 'small', "Good for strength. The proof for thinking is early."]], skip: ['adaptogen-blends', 'hormone-balancing-blends'] },
+      weight:   { list: [['creatine-women', 'good', "Helps you get stronger when you lift. It does not burn fat."]], skip: ['apple-cider-vinegar', 'detox-cleanse'] },
+      energy:   { list: [['iron', 'low', "Only if a blood test shows that you are low."], ['vitamin-b12-women', 'risk', "Helps if your level is low. Vegans need it. It gives no extra energy if your level is fine."], ['vitamin-d3-k2-women', 'winter', "Worth taking in winter or if you are low."]], skip: ['adaptogen-blends', 'hormone-balancing-blends'] },
+      optimise: { list: [['vitamin-d3-k2-women', 'winter', "Useful in winter, with little sun and after menopause."], ['creatine-women', 'good', "Worth it if you lift weights."]], skip: ['hormone-balancing-blends', 'wild-yam'] }
+    }
+  };
+  var SUPP_AFTER_CYCLES = { list: [['vitamin-d3-k2-women', 'winter', "For bones, above all in winter."], ['calcium-b6', 'low', "Only if you get too little calcium from food."]], skip: ['wild-yam', 'hormone-balancing-blends'] };
+
+  /* ---- tools --------------------------------------------------------------- */
+  var TOOL = {
+    '/age-well': { n: "Age Well: two home tests", b: "Time yourself on one leg, next to a wall, and count your chair stands. See how you compare with your age, then repeat in a few weeks. Skip them if you feel dizzy or unsteady." },
+    '/tools/low-testosterone-score': { n: "Low testosterone symptom score", b: "Eleven questions on energy, mood and desire. It cannot diagnose anything, but it gives you a clear list to take to a doctor." },
+    '/testosterone-test': { n: "Testosterone symptom check", b: "A five-minute check of your symptoms, with a calculator if you have blood results. It cannot diagnose low testosterone." },
+    '/tools/free-testosterone-calculator': { n: "Free testosterone calculator", b: "Put in total testosterone, SHBG and albumin to estimate the free part. Useful when the total is borderline." },
+    '/testosterone-levels-by-age': { n: "Testosterone by age", b: "The usual ranges for each age, and what can push a result up or down." },
+    '/tools/erection-health-check': { n: "Erection health check", b: "Six private questions with an instant score, and what to do next." },
+    '/tools/cortisol-stress-check': { n: "Stress check", b: "Fourteen questions about strain, sleep and tension, with first steps that help." },
+    '/tools/waist-to-height-ratio': { n: "Waist-to-height check", b: "One tape measure and one sum. It says more about your health risk than weight alone." },
+    '/tools/sleep-quality-score': { n: "Sleep score", b: "Six quick questions to see how your sleep is doing, and a number to compare with next month." },
+    '/tools/testosterone-gains-quiz': { n: "Is testosterone limiting your gains?", b: "Thirteen questions about why progress is slow: training, food, rest or hormones. It cannot diagnose anything." },
+    '/workout-generator': { n: "Workout generator", b: "A free weekly strength plan for your goal, your level and the equipment you have." },
+    '/tools/protein-intake-calculator': { n: "Protein calculator", b: "How much protein suits your weight and training, split over your meals." },
+    '/meal-plan-generator': { n: "Meal plan generator", b: "Seven days of meals from our own recipes, with a shopping list." },
+    '/menopause-stage-quiz': { n: "Menopause stage check", b: "See which stage fits your periods and symptoms, and when to ask a doctor." },
+    '/tools/menopause-symptom-score': { n: "Menopause symptom score", b: "Score your symptoms today, then again in a month. A clear record helps at an appointment." },
+    '/hrt-checker': { n: "HRT checker", b: "Answer a few questions and get a list of points to discuss with your doctor." },
+    '/perimenopause-blood-test': { n: "Perimenopause blood test guide", b: "When a test helps, when it does not, and how to read the result." },
+    '/tools/pcos-symptom-checker': { n: "PCOS symptom check", b: "Ten private questions based on the signs doctors look for." },
+    '/tools/ovulation-cycle-calculator': { n: "Cycle calculator", b: "Your likely next period and where you are in your cycle today." },
+    '/tools/hormone-imbalance-check': { n: "Symptom pattern check", b: "Fifteen questions that help you describe your symptoms clearly." },
+    '/home-hormone-audit': { n: "Home hormone audit", b: "A room-by-room look at everyday products, with simple swaps." },
+    '/tools/menopause-weight-quiz': { n: "Midlife weight check", b: "Ten questions that show where a change would help you most." },
+    '/hormone-tracker': { n: "90-day symptom tracker", b: "A tracker for sleep, mood, periods and symptoms." }
+  };
+  var TOOL_GOAL = {
+    men: { energy: '/tools/sleep-quality-score', libido: '/tools/erection-health-check', mood: '/tools/cortisol-stress-check', weight: '/tools/waist-to-height-ratio',
+           sleep: '/tools/sleep-quality-score', strength: '/tools/testosterone-gains-quiz', optimise: '/age-well' },
+    women: {
+      young: { flushes: '/tools/hormone-imbalance-check', mood: '/tools/cortisol-stress-check', cycles: '/tools/pcos-symptom-checker', brainfog: '/tools/sleep-quality-score',
+               weight: '/tools/waist-to-height-ratio', energy: '/tools/sleep-quality-score', optimise: '/workout-generator' },
+      peri:  { flushes: '/tools/menopause-symptom-score', mood: '/tools/menopause-symptom-score', cycles: '/menopause-stage-quiz', brainfog: '/tools/menopause-symptom-score',
+               weight: '/tools/menopause-weight-quiz', energy: '/tools/sleep-quality-score', optimise: '/menopause-stage-quiz' },
+      after: { flushes: '/tools/menopause-symptom-score', mood: '/tools/cortisol-stress-check', cycles: '/age-well', brainfog: '/tools/sleep-quality-score',
+               weight: '/tools/waist-to-height-ratio', energy: '/tools/sleep-quality-score', optimise: '/age-well' }
+    }
+  };
+  var TOOL_STAGE = {
+    men: { starting: '/tools/low-testosterone-score', normal_but_off: '/testosterone-levels-by-age', have_bloods: '/tools/free-testosterone-calculator', on_treatment: '/age-well' },
+    women: {
+      young: { starting: '/tools/hormone-imbalance-check', normal_but_off: '/tools/hormone-imbalance-check', have_bloods: '/tools/ovulation-cycle-calculator', on_treatment: '/hormone-tracker' },
+      peri:  { starting: '/menopause-stage-quiz', normal_but_off: '/menopause-stage-quiz', have_bloods: '/perimenopause-blood-test', on_treatment: '/hormone-tracker' },
+      after: { starting: '/age-well', normal_but_off: '/age-well', have_bloods: '/age-well', on_treatment: '/hrt-checker' }
+    }
+  };
+  var TOOL_MORE = {
+    men: { energy: ['/workout-generator', '/age-well'], libido: ['/tools/low-testosterone-score', '/tools/sleep-quality-score'], mood: ['/tools/sleep-quality-score', '/workout-generator'],
+           weight: ['/tools/protein-intake-calculator', '/workout-generator'], sleep: ['/tools/cortisol-stress-check', '/workout-generator'], strength: ['/workout-generator', '/tools/protein-intake-calculator'], optimise: ['/workout-generator', '/home-hormone-audit'] },
+    women: { flushes: ['/hrt-checker', '/tools/sleep-quality-score'], mood: ['/tools/sleep-quality-score', '/workout-generator'], cycles: ['/tools/ovulation-cycle-calculator', '/hormone-tracker'],
+           brainfog: ['/tools/cortisol-stress-check', '/workout-generator'], weight: ['/tools/protein-intake-calculator', '/workout-generator'], energy: ['/workout-generator', '/tools/cortisol-stress-check'], optimise: ['/workout-generator', '/home-hormone-audit'] }
+  };
+
+  /* ---- read next ----------------------------------------------------------- */
+  var M = '/mens-articles/', W = '/womens-articles/', Q = '/questions/';
+  var READ = {
+    men: {
+      energy:   [M + 'sleep-apnoea-and-testosterone', Q + 'low-testosterone-symptoms', M + 'shift-work-and-testosterone', M + 'what-causes-low-testosterone', '/wake-up-tired-after-8-hours'],
+      libido:   ['/libido', Q + 'low-testosterone-erectile-dysfunction', M + 'prolactin-and-testosterone', Q + 'do-testosterone-supplements-work', M + 'vaping-nicotine-pouches-testosterone'],
+      mood:     [M + 'testosterone-anxiety-irritability', Q + 'does-alcohol-lower-testosterone', Q + 'does-sleep-affect-testosterone', M + 'fatherhood-and-testosterone', M + 'does-cannabis-lower-testosterone'],
+      weight:   [M + 'best-diet-for-testosterone', M + 'fatty-liver-and-testosterone', M + 'glp1-and-testosterone', M + 'testosterone-and-diabetes', M + 'gynaecomastia-causes-men'],
+      sleep:    [M + 'shift-work-and-testosterone', Q + 'does-alcohol-lower-testosterone', Q + 'does-magnesium-help-sleep', Q + 'morning-vs-evening-testosterone', '/wake-up-tired-after-8-hours'],
+      strength: [M + 'creatine-hair-loss-kidneys-testosterone', Q + 'does-testosterone-build-muscle', M + 'sarcopenia-muscle-loss-after-50', Q + 'does-cardio-lower-testosterone', M + 'cold-showers-ice-baths-testosterone'],
+      optimise: [M + 'low-testosterone-and-lifespan', M + 'best-diet-for-testosterone', Q + 'does-testosterone-slow-ageing', M + 'testosterone-and-bone-health', M + 'sauna-and-testosterone']
+    },
+    women: {
+      young: {
+        flushes:  [Q + 'hormone-imbalance-symptoms', W + 'coming-off-the-pill-hormones', W + 'hypothalamic-amenorrhea-training', W + 'perimenopause-social-media-hype'],
+        mood:     [W + 'postpartum-hormones-explained', W + 'coming-off-the-pill-hormones', W + 'cortisol-stress-hormones-women', W + 'alcohol-and-womens-hormones'],
+        cycles:   [Q + 'pcos-symptoms', W + 'endometriosis-period-pain', W + 'hypothalamic-amenorrhea-training', W + 'fibroids-heavy-periods'],
+        brainfog: [W + 'thyroid-or-hormones-women', W + 'perimenopause-adhd-women', W + 'caffeine-and-womens-hormones', W + 'cortisol-stress-hormones-women'],
+        weight:   [W + 'eating-for-your-hormones', W + 'glp1-and-womens-hormones', W + 'intermittent-fasting-women-hormones', Q + 'does-inositol-help-pcos'],
+        energy:   [W + 'thyroid-or-hormones-women', W + 'caffeine-and-womens-hormones', W + 'cortisol-stress-hormones-women', W + 'postpartum-hormones-explained'],
+        optimise: [W + 'womens-hormones-explained', W + 'hormonal-vs-nonhormonal-contraception', W + 'eating-for-your-hormones', W + 'supplements-women-hormones-evidence']
+      },
+      peri: {
+        flushes:  [W + 'fezolinetant-elinzanetant-hot-flushes', Q + 'when-to-start-hrt', W + 'how-long-do-menopause-symptoms-last', W + 'menopause-after-breast-cancer', W + 'menopause-at-work'],
+        mood:     [W + 'perimenopause-rage-irritability', Q + 'can-perimenopause-cause-anxiety', Q + 'hrt-benefits', W + 'perimenopause-adhd-women'],
+        cycles:   [Q + 'am-i-in-perimenopause', W + 'fibroids-heavy-periods', W + 'pregnant-in-perimenopause', W + 'adenomyosis-explained'],
+        brainfog: [W + 'perimenopause-adhd-women', Q + 'hrt-benefits', W + 'menopause-at-work', W + 'caffeine-and-womens-hormones'],
+        weight:   [W + 'menopause-weight-loss', Q + 'best-diet-for-menopause', W + 'glp1-and-womens-hormones', W + 'weighted-vest-rucking-menopause'],
+        energy:   [W + 'thyroid-or-hormones-women', Q + 'menopause-fatigue', W + 'restless-legs-menopause', W + 'adrenal-fatigue-myth'],
+        optimise: [W + 'what-age-does-menopause-start', Q + 'supplements-for-menopause', W + 'perimenopause-social-media-hype', W + 'bone-health-menopause-osteoporosis']
+      },
+      after: {
+        flushes:  [W + 'fezolinetant-elinzanetant-hot-flushes', W + 'how-long-do-menopause-symptoms-last', W + 'stopping-hrt', W + 'menopause-after-breast-cancer'],
+        mood:     [W + 'menopause-sleep-hormones', Q + 'hrt-benefits', W + 'alcohol-and-womens-hormones', W + 'menopause-sleep-apnoea'],
+        cycles:   [W + 'pelvic-organ-prolapse-menopause', W + 'recurrent-utis-after-menopause', W + 'cervical-screening-after-40', W + 'ovarian-cancer-symptoms-menopause'],
+        brainfog: [W + 'menopause-hearing-tinnitus', W + 'thyroid-or-hormones-women', W + 'menopause-brain-fog', W + 'menopause-heart-health'],
+        weight:   [W + 'menopause-weight-loss', W + 'menopause-and-diabetes-risk', Q + 'best-diet-for-menopause', W + 'weighted-vest-rucking-menopause'],
+        energy:   [W + 'thyroid-or-hormones-women', W + 'restless-legs-menopause', W + 'menopause-heart-health', Q + 'menopause-fatigue'],
+        optimise: [W + 'bone-health-menopause-osteoporosis', W + 'recurrent-utis-after-menopause', Q + 'what-slows-skin-ageing-men-women', W + 'menopause-tendon-pain']
+      }
     }
   };
 
-  var TOOL_MAP = {
-    men:   { starting: "/testosterone-test", normal_but_off: "/testosterone-test", have_bloods: "/how-to-read-blood-test-results" },
-    women: { starting: "/hormone-quiz",      normal_but_off: "/hormone-quiz",      have_bloods: "/perimenopause-blood-test" }
-  };
-  var TOOL_DETAILS = {
-    "/testosterone-test": { name: "Free Testosterone Test", blurb: "The Vermeulen free-T calculator plus a 19-point symptom check turns 'I feel off' into a number you can act on. About 5 minutes." },
-    "/how-to-read-blood-test-results": { name: "How to Read Your Blood Test", blurb: "Make sense of total T, free T, SHBG and oestradiol, and see what is actually optimal rather than just 'in range'." },
-    "/hormone-quiz": { name: "Hormone Type Quiz", blurb: "Find which of the five hormone types fits you, and what it means for perimenopause and beyond. About 3 minutes." },
-    "/perimenopause-blood-test": { name: "Perimenopause Blood Test Guide", blurb: "Which hormones are worth testing in perimenopause, when to test them, and how to read the results." }
-  };
-
-  /* ---- 5) SUPP_MAP[track][goal] = 1-3 supplementai ----------------------- *
-   * tier: works|some|unproven · info: /supplements-guide(#anchor) ·           *
-   * recommends: /recommends/* (arba null, jei nera affiliate slug'o).         */
-  var SUPP_MAP = {
-    men: {
-      energy: [
-        { name: "Vitamin D3 + K2", tier: 'works', info: "/supplements-guide#vitamin-d", recommends: "/recommends/vitamin-d3-k2" },
-        { name: "Magnesium", tier: 'works', info: "/supplements-guide#magnesium", recommends: "/recommends/magnesium" },
-        { name: "Ashwagandha", tier: 'some', info: "/supplements-guide#ashwagandha", recommends: "/recommends/ashwagandha" }
-      ],
-      libido: [
-        { name: "Zinc", tier: 'works', info: "/supplements-guide#zinc", recommends: "/recommends/zinc" },
-        { name: "Tongkat ali", tier: 'some', info: "/supplements-guide#tongkat-ali", recommends: "/recommends/tongkat-ali" },
-        { name: "Boron", tier: 'some', info: "/supplements-guide#boron", recommends: "/recommends/boron" }
-      ],
-      mood: [
-        { name: "Magnesium", tier: 'works', info: "/supplements-guide#magnesium", recommends: "/recommends/magnesium" },
-        { name: "Omega-3", tier: 'some', info: "/supplements-guide#omega-3", recommends: "/recommends/omega-3" },
-        { name: "Ashwagandha", tier: 'some', info: "/supplements-guide#ashwagandha", recommends: "/recommends/ashwagandha" }
-      ],
-      weight: [
-        { name: "Omega-3", tier: 'some', info: "/supplements-guide#omega-3", recommends: "/recommends/omega-3" },
-        { name: "Vitamin D3 + K2", tier: 'some', info: "/supplements-guide#vitamin-d", recommends: "/recommends/vitamin-d3-k2" },
-        { name: "Magnesium", tier: 'some', info: "/supplements-guide#magnesium", recommends: "/recommends/magnesium" }
-      ],
-      sleep: [
-        { name: "Magnesium", tier: 'some', info: "/supplements-guide#magnesium", recommends: "/recommends/magnesium" },
-        { name: "Ashwagandha", tier: 'some', info: "/supplements-guide#ashwagandha", recommends: "/recommends/ashwagandha" }
-      ],
-      strength: [
-        { name: "Creatine", tier: 'works', info: "/supplements-guide#creatine", recommends: "/recommends/creatine" },
-        { name: "Omega-3", tier: 'some', info: "/supplements-guide#omega-3", recommends: "/recommends/omega-3" },
-        { name: "Vitamin D3 + K2", tier: 'some', info: "/supplements-guide#vitamin-d", recommends: "/recommends/vitamin-d3-k2" }
-      ],
-      optimise: [
-        { name: "Vitamin D3 + K2", tier: 'works', info: "/supplements-guide#vitamin-d", recommends: "/recommends/vitamin-d3-k2" },
-        { name: "Magnesium", tier: 'works', info: "/supplements-guide#magnesium", recommends: "/recommends/magnesium" },
-        { name: "Omega-3", tier: 'some', info: "/supplements-guide#omega-3", recommends: "/recommends/omega-3" }
-      ]
-    },
-    women: {
-      flushes: [
-        { name: "Vitamin D3 + K2", tier: 'some', info: "/supplements-guide#vitamin-d", recommends: "/recommends/vitamin-d3-k2" },
-        { name: "Magnesium", tier: 'some', info: "/supplements-guide#magnesium", recommends: "/recommends/magnesium" },
-        { name: "Omega-3", tier: 'some', info: "/supplements-guide#omega-3", recommends: "/recommends/omega-3" }
-      ],
-      mood: [
-        { name: "Magnesium", tier: 'some', info: "/supplements-guide#magnesium", recommends: "/recommends/magnesium" },
-        { name: "Omega-3", tier: 'some', info: "/supplements-guide#omega-3", recommends: "/recommends/omega-3" },
-        { name: "Vitamin D3 + K2", tier: 'some', info: "/supplements-guide#vitamin-d", recommends: "/recommends/vitamin-d3-k2" }
-      ],
-      cycles: [
-        { name: "Magnesium", tier: 'some', info: "/supplements-guide#magnesium", recommends: "/recommends/magnesium" },
-        { name: "Omega-3", tier: 'some', info: "/supplements-guide#omega-3", recommends: "/recommends/omega-3" },
-        // Inositol: jokio /recommends slug'o -> info-only (be affiliate)
-        { name: "Inositol", tier: 'some', info: "/questions/does-inositol-help-pcos", recommends: null }
-      ],
-      brainfog: [
-        { name: "Omega-3", tier: 'some', info: "/supplements-guide#omega-3", recommends: "/recommends/omega-3" },
-        { name: "Vitamin B12", tier: 'works', info: "/supplements-guide#vitamin-b12", recommends: "/recommends/vitamin-b12" },
-        { name: "Magnesium", tier: 'some', info: "/supplements-guide#magnesium", recommends: "/recommends/magnesium" }
-      ],
-      weight: [
-        { name: "Omega-3", tier: 'some', info: "/supplements-guide#omega-3", recommends: "/recommends/omega-3" },
-        { name: "Vitamin D3 + K2", tier: 'some', info: "/supplements-guide#vitamin-d", recommends: "/recommends/vitamin-d3-k2" },
-        { name: "Magnesium", tier: 'some', info: "/supplements-guide#magnesium", recommends: "/recommends/magnesium" }
-      ],
-      energy: [
-        { name: "Vitamin D3 + K2", tier: 'works', info: "/supplements-guide#vitamin-d", recommends: "/recommends/vitamin-d3-k2" },
-        { name: "Vitamin B12", tier: 'works', info: "/supplements-guide#vitamin-b12", recommends: "/recommends/vitamin-b12" },
-        { name: "Magnesium", tier: 'some', info: "/supplements-guide#magnesium", recommends: "/recommends/magnesium" }
-      ],
-      optimise: [
-        { name: "Vitamin D3 + K2", tier: 'works', info: "/supplements-guide#vitamin-d", recommends: "/recommends/vitamin-d3-k2" },
-        { name: "Magnesium", tier: 'some', info: "/supplements-guide#magnesium", recommends: "/recommends/magnesium" },
-        { name: "Omega-3", tier: 'some', info: "/supplements-guide#omega-3", recommends: "/recommends/omega-3" }
-      ]
-    }
-  };
-
-  /* ---- 6) Q_MAP[track][goal] = 3 realūs /questions ----------------------- *
-   * label - mano autoriaus tekstas nuorodai (gali nesutapti zodis-i-zodi su CMS).*/
-  var Q_MAP = {
-    men: {
-      energy:   [ {slug:"does-sleep-affect-testosterone", label:"Does sleep affect testosterone?"}, {slug:"low-testosterone-symptoms", label:"What are the symptoms of low testosterone?"}, {slug:"what-causes-low-testosterone", label:"What causes low testosterone?"} ],
-      libido:   [ {slug:"low-testosterone-erectile-dysfunction", label:"Low testosterone and erectile issues"}, {slug:"increase-testosterone-naturally", label:"How to raise testosterone naturally"}, {slug:"does-tongkat-ali-work", label:"Does tongkat ali actually work?"} ],
-      mood:     [ {slug:"low-testosterone-symptoms", label:"Symptoms of low testosterone"}, {slug:"does-stress-lower-testosterone", label:"Does stress lower testosterone?"}, {slug:"increase-testosterone-naturally", label:"Raising testosterone naturally"} ],
-      weight:   [ {slug:"low-testosterone-weight-gain", label:"Low testosterone and weight gain"}, {slug:"foods-that-lower-testosterone", label:"Foods that lower testosterone"}, {slug:"does-sugar-lower-testosterone", label:"Does sugar lower testosterone?"} ],
-      sleep:    [ {slug:"does-sleep-affect-testosterone", label:"How sleep affects testosterone"}, {slug:"does-alcohol-lower-testosterone", label:"Does alcohol lower testosterone?"}, {slug:"how-long-to-raise-testosterone", label:"How long does it take to raise testosterone?"} ],
-      strength: [ {slug:"does-lifting-increase-testosterone", label:"Does lifting increase testosterone?"}, {slug:"does-testosterone-build-muscle", label:"Does testosterone build muscle?"}, {slug:"increase-testosterone-naturally", label:"Raising testosterone naturally"} ],
-      optimise: [ {slug:"increase-testosterone-naturally", label:"How to raise testosterone naturally"}, {slug:"normal-testosterone-levels-by-age", label:"Normal testosterone levels by age"}, {slug:"what-is-free-testosterone", label:"What is free testosterone?"} ]
-    },
-    women: {
-      flushes:  [ {slug:"what-helps-with-hot-flashes", label:"What helps with hot flushes?"}, {slug:"menopause-night-sweats", label:"Easing menopause night sweats"}, {slug:"hrt-benefits", label:"The benefits of HRT"} ],
-      mood:     [ {slug:"can-perimenopause-cause-anxiety", label:"Can perimenopause cause anxiety?"}, {slug:"balance-hormones-naturally", label:"Balancing hormones naturally"}, {slug:"menopause-fatigue", label:"Coping with menopause fatigue"} ],
-      cycles:   [ {slug:"am-i-in-perimenopause", label:"Am I in perimenopause?"}, {slug:"signs-of-low-progesterone", label:"Signs of low progesterone"}, {slug:"balance-hormones-naturally", label:"Balancing hormones naturally"} ],
-      brainfog: [ {slug:"menopause-brain-fog", label:"Why menopause causes brain fog"}, {slug:"perimenopause-vs-menopause", label:"Perimenopause vs menopause"}, {slug:"balance-hormones-naturally", label:"Balancing hormones naturally"} ],
-      weight:   [ {slug:"menopause-weight-gain", label:"Why menopause causes weight gain"}, {slug:"best-diet-for-menopause", label:"The best diet for menopause"}, {slug:"balance-hormones-naturally", label:"Balancing hormones naturally"} ],
-      energy:   [ {slug:"menopause-fatigue", label:"Coping with menopause fatigue"}, {slug:"magnesium-for-menopause", label:"Magnesium for menopause"}, {slug:"balance-hormones-naturally", label:"Balancing hormones naturally"} ],
-      optimise: [ {slug:"am-i-in-perimenopause", label:"Am I in perimenopause?"}, {slug:"perimenopause-vs-menopause", label:"Perimenopause vs menopause"}, {slug:"supplements-for-menopause", label:"Supplements for menopause"} ]
-    }
-  };
-
-  /* ---- 7) STEP_LIST[`${track}_${goal}`] = svelnūs savaitiniai zingsniai --- *
-   * Be kaloriju/skaitiniu tiksliniu (gerovės taisykle). Rotacija per savaites.  */
+  /* ---- 15 steps per goal. Same number as before: saved ticks keep their place.
+   * a label, a bar and an address in curly brackets become a link.                                            */
   var STEP_LIST = {
-    men_energy:   [ "Set a fixed wake-up time, even at weekends, for one week.", "Get outside for some daylight within an hour of waking.", "Add a source of protein to your breakfast.", "Swap one late scroll for a proper wind-down.", "Take a short walk after your evening meal." , "Drink a glass of water before your morning coffee.", "Step outside for a few minutes when your energy dips in the afternoon.", "Keep your phone out of the bedroom for one week.", "Batch-cook one easy meal so tired evenings are simpler.", "Take the stairs whenever the option comes up this week.", "Stand up and stretch once an hour while you work.", "Eat your evening meal a little earlier this week.", "Swap one afternoon snack for some fruit and a handful of nuts.", "Get to bed fifteen minutes earlier than usual.", "Open the curtains and let daylight in first thing." ],
-    men_libido:   [ "Prioritise a full night's sleep, the foundation for libido.", "Add two strength sessions to your week.", "Ease back on alcohol on weeknights.", "Spend ten quiet minutes a day on something relaxing.", "Add oily fish or a handful of nuts to your week." , "Get outside for daylight early in the day.", "Take a brisk walk most days this week.", "Keep screens out of the bedroom this week.", "Make time for something genuinely relaxing each day.", "Eat more colourful vegetables across the week.", "Have an alcohol-free evening or two this week.", "Wind down properly in the hour before bed.", "Reconnect with your partner away from screens this week.", "Add a handful of pumpkin seeds or some oily fish to your meals.", "Keep a steady sleep and wake time for seven days." ],
-    men_mood:     [ "Get outside for daylight early each day.", "Move your body daily, even just a walk.", "Name one stressor and tackle one small part of it.", "Protect your wind-down hour before bed.", "Check in with someone you trust this week." , "Take a walk outdoors in green space this week.", "Write down three things that went well each evening.", "Set a fixed cut-off for news and social media each day.", "Keep a steady sleep and wake time this week.", "Add oily fish or omega-3 to a couple of meals.", "Do one small thing you enjoy every day.", "Try a few minutes of slow breathing when stress builds.", "Ease back on alcohol and notice how your mood responds.", "Plan one thing to look forward to this week.", "Move your body first thing, even just a short stretch." ],
-    men_weight:   [ "Build each meal around protein and vegetables.", "Take a walk after your largest meal.", "Keep sugary drinks out of the house this week.", "Add one extra strength session.", "Prioritise sleep, since short nights drive next-day hunger." , "Fill half your plate with vegetables at your main meal.", "Keep tempting snacks out of easy reach this week.", "Drink a glass of water before each meal.", "Eat slowly and pause before going back for seconds.", "Walk a little more each day, even short trips on foot.", "Cook one extra meal at home instead of ordering in.", "Keep some easy protein and fruit ready for hungry moments.", "Have a couple of alcohol-free evenings this week.", "Get morning daylight to steady your appetite rhythms.", "Stand and move for a few minutes every hour." ],
-    men_sleep:    [ "Set a fixed wake-up time for seven days straight.", "Stop caffeine after lunch this week.", "Dim the lights for the last hour before bed.", "Keep alcohol off the table on weeknights.", "Get morning daylight to anchor your body clock." , "Keep your bedroom cool and as dark as you can.", "Put screens away in the last hour before bed.", "Get outside for daylight soon after waking.", "Have your evening meal a little earlier this week.", "Keep a wind-down routine you repeat each night.", "Save the bed for sleep, not scrolling or work.", "Take a short walk during the day to sleep better at night.", "Avoid heavy snacks right before bed this week.", "Try a few minutes of slow breathing as you settle.", "Get up at the same time even after a poor night." ],
-    men_strength: [ "Get two full-body strength sessions in this week.", "Add protein to each main meal.", "Add one set to your main lifts.", "Prioritise sleep on training days.", "Take a rest day without guilt, since that is when you grow." , "Warm up properly before your main lifts this week.", "Focus on good form rather than heavier loads.", "Spread your protein across the day, not just one meal.", "Walk on your rest days to aid recovery.", "Get to bed earlier on the nights after training.", "Stay well hydrated through your training days.", "Add a few minutes of mobility work after each session.", "Keep a simple note of your sessions to see progress.", "Eat a balanced meal within a couple of hours of training.", "Take a full rest day this week and let your body recover." ],
-    men_optimise: [ "Set a consistent sleep and wake time.", "Get daylight early each day.", "Add two strength sessions this week.", "Build meals around protein and colourful veg.", "Keep alcohol to a minimum this week." , "Take a daily walk outdoors this week.", "Drink water steadily through the day.", "Set a screen cut-off in the evening.", "Add oily fish to your week.", "Stand and move for a few minutes every hour.", "Have a couple of alcohol-free days this week.", "Keep a simple wind-down routine before bed.", "Spend a little time outdoors in nature.", "Fill half your plate with vegetables at meals.", "Check in with a friend or loved one this week." ],
+    men_energy:   ["Keep one wake-up time all week, weekends too.", "Get outside for some daylight within an hour of waking.", "Add a source of protein to your breakfast.", "Tired for more than a few weeks? Book a check-up, and take the questions in this plan.", "Swap one late scroll for a proper wind-down.", "Take a short walk after your evening meal.", "Cook one of this week's three recipes.", "Step outside for a few minutes when your energy dips in the afternoon.", "Keep your phone out of the bedroom for one week.", "Batch-cook one easy meal, so tired evenings are simpler.", "Ask someone if you snore or stop breathing at night, then take the {sleep score|/tools/sleep-quality-score}.", "Stand up and stretch once an hour while you work.", "Have your last coffee before lunch this week.", "Swap one afternoon snack for fruit and a handful of nuts.", "Look back at your scores and steps. Keep the two habits that helped most."],
+    men_libido:   ["Give yourself time for a full night's sleep this week.", "Do two strength sessions this week.", "Keep weeknights free of alcohol.", "Book a check-up, and take the questions in this plan.", "Spend ten quiet minutes a day on something you enjoy.", "Check the leaflet of each medicine you take for sexual side effects. Ask before you stop one.", "Get your blood pressure measured. Many pharmacies do it.", "Take a brisk walk on most days.", "Keep screens out of the bedroom this week.", "If you have a partner, talk about it once, without pressure and not in bed.", "Try the exercises in our {pelvic floor guide|/mens-articles/pelvic-floor-exercises-for-men}.", "Cook one of this week's three recipes.", "Take the {erection health check|/tools/erection-health-check}, and compare it with next month.", "If you smoke or vape, choose a date to stop and ask for help with it.", "Look back at your scores and steps. Keep the two habits that helped most."],
+    men_mood:     ["Get outside for daylight early each day.", "Move your body every day, even if it is only a walk.", "Name one thing that worries you and deal with one small part of it.", "Low for two weeks or more? Book an appointment now. Do not wait for the end of this plan.", "Protect the last hour before bed.", "Tell one person you trust how things are.", "Take a walk somewhere green this week.", "Write down one thing each evening that went all right.", "Set a daily cut-off for news and social media.", "Keep the same sleep and wake time this week.", "Do two short strength sessions. Ten minutes each is fine.", "Do one small thing you enjoy every day.", "Go a week without alcohol and see what it does to your mood. If you drink every day, ask a doctor before you stop suddenly.", "Cook one of this week's three recipes, for someone else too if you can.", "Look back at your scores and steps. Keep the two habits that helped most."],
+    men_weight:   ["Build each meal around protein and vegetables.", "Take a walk after your largest meal.", "Keep sugary drinks out of the house this week.", "Do one strength session at a level that suits you.", "Go to bed in good time. Short nights make you hungrier.", "Fill half your plate with vegetables at your main meal.", "Make a week of meals with the {meal plan generator|/meal-plan-generator}.", "Measure your waist with the {waist-to-height check|/tools/waist-to-height-ratio}. Repeat it in a month.", "Eat slowly, and wait ten minutes before seconds.", "Walk one trip each day that you would normally drive.", "Cook one of this week's three recipes instead of ordering in.", "Keep easy protein and fruit ready for hungry moments.", "Have three alcohol-free evenings this week.", "Add a second strength session.", "Ask for a blood pressure and blood sugar check."],
+    men_sleep:    ["Keep one wake-up time for seven days.", "Stop caffeine after lunch this week.", "Dim the lights for the last hour before bed.", "Poor sleep for months? Ask a doctor about CBT-I and sleep apnoea.", "Keep weeknights free of alcohol.", "Get outside for daylight soon after waking.", "Keep your bedroom cool and as dark as you can.", "Put screens away in the last hour before bed.", "Ask someone if you snore or stop breathing at night.", "Have your evening meal a little earlier this week.", "Use the same wind-down each night.", "Save the bed for sleep, not for work or scrolling.", "Take a walk during the day.", "If you lie awake for a long time, get up, do something calm, and go back when you are sleepy.", "Look back at your scores and steps. Keep the two habits that helped most."],
+    men_strength: ["Do two full-body strength sessions this week.", "Add protein to each main meal.", "Write down the weight and repetitions for each exercise.", "Protect your sleep on training days.", "Take a full rest day.", "Warm up properly before your heaviest exercise.", "Work on good form before you add weight.", "Make your next month of training with the {workout generator|/workout-generator}.", "Walk on your rest days.", "If you recover well, add one set to one exercise.", "Cook one of this week's three recipes after training.", "Check how much protein suits you with the {protein calculator|/tools/protein-intake-calculator}.", "Add a little weight to one lift. Keep the form.", "Have an easier week: same exercises, half the sets.", "Compare today's numbers with week one."],
+    men_optimise: ["Keep the same sleep and wake time this week.", "Try the two {home tests on Age Well|/age-well}: one leg and chair stands.", "Do two strength sessions this week.", "Build meals around beans, vegetables and a source of protein.", "Keep alcohol low this week.", "Take a brisk walk every day.", "Get your blood pressure measured.", "Set a screen cut-off in the evening.", "Eat oily fish once this week, or another good source of protein.", "Stand up and move for a few minutes every hour.", "Cook one of this week's three recipes.", "Check which health screening you are due for.", "Spend an hour outdoors somewhere green.", "See a friend, in person if you can.", "Repeat the {two home tests|/age-well} and compare."],
 
-    women_flushes:  [ "Notice what tends to trigger your flushes this week.", "Keep your bedroom cool and layer your bedding.", "Ease back on alcohol and see if flushes settle.", "Add ground flaxseed to breakfast a few times this week.", "Try a few minutes of slow breathing when a flush builds." , "Dress in light layers you can remove easily.", "Keep a cool drink of water within reach through the day.", "Notice whether caffeine seems to set off your flushes.", "Keep your bedroom cool and well aired at night.", "Try a few minutes of slow breathing each morning.", "Add soya foods like edamame or tofu to your week.", "Take a gentle walk outdoors most days.", "Wind down calmly in the hour before bed.", "Notice whether spicy food tends to trigger a flush.", "Keep a steady sleep and wake time this week." ],
-    women_mood:     [ "Get outside for daylight early each day.", "Move your body daily, even gently.", "Protect a wind-down hour before bed.", "Reach out to someone who steadies you this week.", "Add oily fish or some omega-3 to your week." , "Take a walk outdoors in green space this week.", "Write down three good moments at the end of each day.", "Set a gentle cut-off for news and social media.", "Keep a steady sleep and wake time this week.", "Do one small thing you enjoy each day.", "Try a few minutes of slow breathing when things feel heavy.", "Ease back on alcohol and notice how you feel.", "Add colourful vegetables and berries to your meals.", "Plan one thing to look forward to this week.", "Open the curtains for daylight first thing each morning." ],
-    women_cycles:   [ "Keep a simple note of your cycle and symptoms this week.", "Add ground flaxseed or sesame to your day.", "Aim for steady, balanced meals to ease the swings.", "Get gentle movement on the days you feel up to it.", "Protect your sleep, especially before your period." , "Keep some iron-rich foods like leafy greens in your week.", "Stay well hydrated, especially around your period.", "Be gentle with yourself on the harder days of your cycle.", "Take a calm walk outdoors when you feel up to it.", "Keep steady meals to soften energy dips.", "Wind down a little earlier in the days before your period.", "Try slow breathing when cramps or tension build.", "Add oily fish or omega-3 to your week.", "Notice which foods seem to ease or worsen your symptoms.", "Protect a little rest time in your premenstrual week." ],
-    women_brainfog: [ "Get morning daylight to sharpen your body clock.", "Add oily fish or berries to your week.", "Do one thing at a time rather than three at once.", "Take a short walk when your head feels foggy.", "Protect your sleep, since fog usually lifts with rest." , "Write tasks down rather than holding them in your head.", "Stay well hydrated through the day.", "Take a short walk outdoors when your head feels heavy.", "Keep a steady sleep and wake time this week.", "Tackle your hardest task when your mind feels clearest.", "Take short breaks rather than pushing through for hours.", "Add colourful vegetables and berries to your meals.", "Ease back on alcohol and notice your clarity.", "Try a few minutes of slow breathing to reset.", "Keep one simple list for the day rather than several." ],
-    women_weight:   [ "Build each meal around protein and vegetables.", "Take a short walk after your largest meal.", "Keep sugary drinks out of the house this week.", "Add gentle strength work to protect muscle.", "Prioritise sleep, since it steadies appetite." , "Fill half your plate with vegetables at your main meal.", "Drink a glass of water before each meal.", "Keep tempting snacks out of easy reach this week.", "Eat slowly and notice when you feel comfortably full.", "Add gentle daily movement, even short walks.", "Keep easy protein and fruit ready for hungry moments.", "Cook one more meal at home this week.", "Get morning daylight to steady your appetite rhythms.", "Have a couple of alcohol-free evenings this week.", "Be kind to yourself; small steady changes add up." ],
-    women_energy:   [ "Set a steady wake-up time for one week.", "Get daylight within an hour of waking.", "Add a source of protein to breakfast.", "Take a short walk when energy dips, rather than reaching for sugar.", "Wind down properly before bed." , "Drink a glass of water before your morning coffee.", "Step outside for a few minutes when your energy dips.", "Keep your phone out of the bedroom this week.", "Keep some iron-rich foods like leafy greens in your week.", "Take the stairs whenever the chance comes up.", "Stand and stretch once an hour while you work.", "Eat regular, steady meals to avoid energy crashes.", "Get to bed a little earlier than usual.", "Open the curtains for daylight first thing.", "Take a gentle walk outdoors most days." ],
-    women_optimise: [ "Set a consistent sleep and wake time.", "Get daylight early each day.", "Add gentle strength work to your week.", "Build meals around protein, fibre and colour.", "Keep alcohol light this week." , "Take a daily walk outdoors this week.", "Drink water steadily through the day.", "Set a gentle screen cut-off in the evening.", "Add oily fish to your week.", "Add ground flaxseed to your day a few times.", "Have a couple of alcohol-free days this week.", "Keep a calm wind-down routine before bed.", "Spend a little time outdoors in nature.", "Fill half your plate with vegetables at meals.", "Check in with someone who lifts you this week." ]
+    women_flushes:  ["Write down when flushes come and what happened just before.", "Keep your bedroom cool, and use layers you can throw off.", "Go without alcohol this week and see if your nights change. If you drink every day, ask a doctor before you stop suddenly.", "Flushes a burden? Book an appointment, and take the questions in this plan.", "Read which {treatments work|/womens-articles/hot-flushes-night-sweats-what-helps}, and mark one to ask about.", "When a flush comes, slow your breathing if it helps you stay calm.", "Dress in light layers you can take off easily.", "Keep a cool drink near you through the day.", "See if hot drinks or coffee matter for you. If not, enjoy them.", "Score your symptoms with the {menopause symptom score|/tools/menopause-symptom-score}.", "Do two short strength sessions this week.", "Cook one of this week's three recipes.", "Take a walk outdoors on most days.", "Wind down in the hour before bed.", "Look back at your scores and steps. Keep the two habits that helped most."],
+    women_mood:     ["Get outside for daylight early each day.", "Move your body every day, even gently.", "Protect the last hour before bed.", "Low for two weeks or more? Book an appointment now. Do not wait for the end of this plan.", "Tell one person you trust how things are.", "Write down your mood each evening, and your period dates if you have periods.", "Take a walk somewhere green this week.", "Write down one thing each evening that went all right.", "Set a daily cut-off for news and social media.", "Keep the same sleep and wake time this week.", "Do one small thing you enjoy each day.", "Do two short strength sessions. Ten minutes each is fine.", "Go a week without alcohol and see what it does to your mood. If you drink every day, ask a doctor before you stop suddenly.", "Cook one of this week's three recipes, for someone else too if you can.", "Look back at your scores and steps. Keep the two habits that helped most."],
+    women_cycles:   ["Start a record: first day, number of days, how heavy, how painful.", "Add beans, lentils or leafy greens to three meals.", "Eat regular meals this week.", "Does anything in the doctor's list above fit you? Book an appointment.", "Take a gentle walk on most days.", "Protect your sleep in the week before your period.", "Count how many pads or tampons you use on your heaviest day.", "Put a fruit or vegetable with vitamin C next to your iron-rich food.", "Be kind to yourself on the hard days. Move one thing off your list.", "Try a warm water bottle for cramps.", "Cook one of this week's three recipes.", "Wind down a little earlier in the days before your period.", "Do two short strength sessions, on the days you feel up to it.", "Look back at your notes: what is the same, what has changed?", "Look back at your scores and steps. Keep the two habits that helped most."],
+    women_brainfog: ["Get outside for daylight in the morning.", "Put the day on one short list.", "Do one thing at a time, and put the phone in another room.", "Foggy for more than a few weeks? Ask for thyroid, iron and vitamin B12 tests.", "Take a short walk when your head feels heavy.", "Keep the same sleep and wake time this week.", "Write tasks down instead of holding them in your head.", "Eat regular meals this week, and drink water with them.", "Cook one of this week's three recipes.", "Take the {sleep score|/tools/sleep-quality-score}, and compare it with next month.", "Do your hardest task at the time of day when you think best.", "Take short breaks instead of pushing through for hours.", "Do two short strength sessions this week.", "Go a week without alcohol and see if your head is clearer. If you drink every day, ask a doctor before you stop suddenly.", "Look back at your scores and steps. Keep the two habits that helped most."],
+    women_weight:   ["Build each meal around protein and vegetables.", "Take a short walk after your largest meal.", "Keep sugary drinks out of the house this week.", "Do one gentle strength session.", "Go to bed in good time. Short nights make you hungrier.", "Fill half your plate with vegetables at your main meal.", "Make a week of meals with the {meal plan generator|/meal-plan-generator}.", "Measure your waist with the {waist-to-height check|/tools/waist-to-height-ratio}. Repeat it in a month.", "Eat slowly, and stop when you feel comfortable.", "Walk one trip each day that you would normally drive.", "Keep easy protein and fruit ready for hungry moments.", "Cook one of this week's three recipes.", "Add a second strength session.", "Have three alcohol-free evenings this week.", "Ask for a blood pressure and blood sugar check."],
+    women_energy:   ["Keep one wake-up time all week, weekends too.", "Get outside for daylight within an hour of waking.", "Add a source of protein to your breakfast.", "Tired for more than a few weeks? Book a check-up, and take the questions in this plan.", "Take a short walk when your energy dips, if walking makes you feel better.", "Protect the last hour before bed.", "Cook one of this week's three recipes.", "Step outside for a few minutes in the afternoon.", "Keep your phone out of the bedroom this week.", "Add beans, lentils or leafy greens to three meals.", "Ask someone if you snore, then take the {sleep score|/tools/sleep-quality-score}.", "Stand up and stretch once an hour while you work.", "Have your last coffee before lunch this week.", "Batch-cook one easy meal, so tired evenings are simpler.", "Look back at your scores and steps. Keep the two habits that helped most."],
+    women_optimise: ["Keep the same sleep and wake time this week.", "Try the two {home tests on Age Well|/age-well}: one leg and chair stands.", "Do two short strength sessions this week.", "Build meals around beans, vegetables and a source of protein.", "Keep alcohol low this week.", "Take a brisk walk every day.", "Get your blood pressure measured.", "Set a screen cut-off in the evening.", "Have a food rich in calcium each day, such as yoghurt, tofu set with calcium or kale.", "Eat oily fish once this week, or another good source of protein.", "Cook one of this week's three recipes.", "Check which health screening you are due for.", "Spend an hour outdoors somewhere green.", "See a friend, in person if you can.", "Repeat the {two home tests|/age-well} and compare."]
   };
+
+  var RECIPE_TAGS = {
+    men:   { energy: ['testosterone', 'insulin'], libido: ['testosterone'], mood: ['testosterone', 'sleep'], weight: ['insulin', 'testosterone'],
+             sleep: ['sleep', 'testosterone'], strength: ['testosterone'], optimise: ['testosterone', 'insulin'] },
+    women: { flushes: ['menopause'], mood: ['menopause', 'sleep'], cycles: ['menopause', 'insulin'], brainfog: ['menopause'],
+             weight: ['insulin', 'menopause'], energy: ['menopause', 'insulin'], optimise: ['menopause', 'insulin'] }
+  };
+
+  /* ---- already on treatment: some priorities and questions change ---------- */
+  var ON_TREAT = {
+    men: {
+      ask: "Is my testosterone level, and my red blood cell count, right on this dose?",
+      strength: [2, { title: "If nothing changes, have the level checked", kind: 'test', src: ['endo'], link: "/mens-articles/trt-before-and-after",
+        why: "Treatment aims for the middle of the normal range. If that is where you are and strength still does not move, look at training, food and sleep." }],
+      weight: [2, { title: "Do not lean on the treatment alone", kind: 'test', src: ['endo'], link: "/mens-articles/trt-before-and-after",
+        why: "Testosterone does not replace food and training. Losing extra weight still protects your heart and joints. Ask for blood pressure, blood sugar and red blood cell checks." }],
+      optimise: [2, { title: "Have the checks that matter", kind: 'test', src: ['endo', 'nCheck'], link: "/mens-articles/trt-and-heart-health",
+        why: "Blood pressure, cholesterol and blood sugar, and on top of that the checks that go with your treatment: testosterone level, red blood cells and, in older men, prostate." }],
+      optimiseMirror: "On treatment, the basics still matter: strength, heart, sleep and your check-ups.",
+      weightMirror: "On treatment, food and training still decide most of it. This plan starts there."
+    },
+    women: {
+      ask: "Is this still the right type and dose of HRT for me?",
+      flushes: [0, { title: "Still flushing on HRT? Ask about the dose", kind: 'test', src: ['nice', 'nHRTse'], link: "/womens-articles/hrt-patches-gel-spray-or-tablets",
+        why: "If flushes go on after three months, the dose, the type or the way you take it may need a change. Do not add a second product yourself." }]
+    }
+  };
+
+  /* ---- life stage: questions, warnings and supplements that differ --------- */
+  var FLAG_FIX = {
+    birth: ["low mood in the year after a birth", "strange beliefs, confusion or no sleep at all in the weeks after a birth"],
+    periods: ["very heavy periods", "fog with very heavy periods or great tiredness"],
+    cyclesAfter: { soon: ["spotting or bleeding after sex", "pain low in your belly that does not go away"], now: ["soaking a pad every hour for two hours in a row", "fainting, or feeling very weak, while you bleed"] }
+  };
+  var ASK_LIFE = {
+    young: {
+      flushes: ["Could this be my thyroid, a medicine or early menopause?", "Which tests should I have first?", "When should I come back if we find nothing?"],
+      mood:    ["Could this be depression, PMS or PMDD?", "What treatment do you suggest, and how soon should it help?", "Should we check my thyroid and iron?"]
+    },
+    after: {
+      mood:    ["Could this be depression, or something else such as my thyroid?", "What treatment do you suggest, and how soon should it help?", "Could one of my medicines affect my mood?"],
+      cycles:  ["What could be causing this bleeding, and how soon will I be seen?", "Do I need a scan or a small sample?", "Could HRT or another medicine cause it?"]
+    }
+  };
+  var SUPP_YOUNG_FLUSHES = { list: [], skip: ['black-cohosh', 'evening-primrose-oil'], note: "None for now. A supplement can hide or delay the real answer, so find the cause first." };
+
+  /* ---- pregnant, breastfeeding, or a birth in the last year ---------------- */
+  var BABY = {
+    note: "Pregnancy and the year after a birth change almost everything about hormones. Your midwife or doctor comes first. This plan is for small, safe steps in between.",
+    mirror: {
+      flushes:  { h: "Hot and sweaty in pregnancy, or since the birth?", s: "This is common, and it usually settles in the weeks after a birth. A fever is different and needs a call the same day." },
+      mood:     { h: "Low, anxious or not yourself, in pregnancy or since the birth?", s: "This is common, it is not your fault, and it can be treated. Tell your midwife or doctor this week." },
+      cycles:   { h: "Bleeding in pregnancy, or periods not back after a birth?", s: "Call your midwife or maternity unit at once about any bleeding in pregnancy. After a birth, periods can stay away for months while you breastfeed." },
+      brainfog: { h: "Foggy and forgetful, in pregnancy or since the birth?", s: "Broken sleep is the usual reason. Low iron, a thyroid problem and low mood can feel the same, and all three can be treated." },
+      weight:   { h: "Weight changing in pregnancy, or since the birth?", s: "Do not try to lose weight while you are pregnant. After the birth, give your body time, and ask when it is safe to start." },
+      energy:   { h: "Worn out in pregnancy, or since the birth?", s: "Some tiredness is normal. Low iron and thyroid problems are common too, and both can be treated." },
+      optimise: { h: "Looking after yourself in pregnancy and after a birth", s: "Go to every check, rest when you can, and eat enough. That is a full plan already." }
+    },
+    lever: {
+      flushes:  ["If you feel hot, measure your temperature. At 38 degrees or more, call the same day. If sweats go on for months after the birth, ask about your thyroid.", ['cdcMat', 'nAfter']],
+      mood:     ["Say how you really are at your next visit, or call before it. Talking therapy helps, and there are medicines that can be used in pregnancy and while you breastfeed.", ['nPND']],
+      cycles:   ["Call at once about any bleeding in pregnancy. After a birth, call if you soak a pad in an hour or pass large clots. You can get pregnant again before your first period.", ['cdcMat', 'nAfter']],
+      brainfog: ["Ask for a blood count with ferritin and a thyroid test, and talk about your mood and your nights.", ['nIron', 'nThy', 'nPND']],
+      weight:   ["Ask what weight gain is healthy for you. After the birth, ask when you can train again. Strict diets are not a good idea while you breastfeed.", ['nPregW']],
+      energy:   ["Ask for a blood count with ferritin and a thyroid test. Say so if you are too tired to cope with the day.", ['nIron', 'nThy']],
+      optimise: ["Write your questions down between visits. Ask about iron, vitamin D, folic acid, mood and pelvic floor exercises.", ['nAfter']]
+    },
+    levers: [
+      { title: "Tell your midwife or doctor", kind: 'test', src: [], link: "/womens-articles/postpartum-hormones-explained", why: "" },
+      { title: "Accept help and rest", kind: 'foundation', src: ['nAfter'], link: "", why: "Sleep in short blocks counts. Let someone else take a night, a meal or an hour, and put off what can wait." },
+      { title: "Move gently, if all is well", kind: 'action', src: ['who'], link: "", why: "Walking and pelvic floor exercises suit most women in pregnancy and after a birth. Ask when you can go back to strength work or running." }
+    ],
+    flag: "anything that worries you about yourself or your baby",
+    now: ["heavy bleeding, a severe headache, changes in your sight, strong belly pain, or a painful, swollen leg", "a fever, leaking fluid, or vomiting that does not stop", "a baby that moves less than usual", "thoughts of harming yourself or your baby"],
+    cycles: { soon: ["bleeding after a birth that gets heavier again, or smells bad", "no period three months after you stopped breastfeeding"], now: ["soaking a pad in an hour, or passing large clots", "any bleeding in pregnancy with pain or faintness"] },
+    test: { title: "Before any hormone test",
+      body: "Ordinary hormone ranges do not apply in pregnancy or while you breastfeed. Take your symptoms to your midwife or doctor instead. Ask whether low iron, your thyroid or your mood should be checked. If you use HRT or the pill, tell them at once.",
+      src: ['nAfter', 'cdcMat'], links: ["/womens-articles/postpartum-hormones-explained", "/womens-articles/hormonal-vs-nonhormonal-contraception"] },
+    ask: ["Is this normal at my stage, or should we look for a cause?", "Should we check my iron, thyroid and mood?", "Which food, training, medicines and supplements are safe for me now?"],
+    food: { eat: ['oats', 'lentils', 'beans', 'greek-yogurt', 'potatoes', 'apples'], ease: ['alcohol', 'energy-drinks', 'high-mercury-fish'], note: "Leave out alcohol completely in pregnancy. Check every recipe against the food advice for pregnancy in your country, above all for fish, eggs, meat and cheese." },
+    supp: "Take what your pregnancy team advises, such as folic acid and vitamin D. Ask them before you take anything else, herbs included.",
+    read: [W + 'postpartum-hormones-explained', W + 'iron-deficiency-heavy-periods-fatigue', W + 'thyroid-or-hormones-women', W + 'hormonal-vs-nonhormonal-contraception', W + 'eating-for-your-hormones'],
+    steps: ["Write down what bothers you, and tell your midwife or doctor at the next visit, or sooner.", "Put one task off each day, and rest instead.", "Ask someone for an hour of help this week.", "Add a source of protein to your breakfast.", "Take a gentle walk on most days, if your midwife or doctor is happy with it.", "Drink enough through the day, more if you breastfeed.", "Cook one simple meal twice the size and freeze half.", "Tell one person how you really are.", "Add beans, lentils or leafy greens to three meals.", "Show your midwife or pharmacist every supplement and medicine you take.", "Do your pelvic floor exercises each day.", "Lie down once a day, even for ten minutes.", "Still very tired? Ask for an iron and thyroid check.", "Plan one small thing to look forward to.", "Look back at your scores, and take them to your next visit."]
+  };
+  /* ---- how much it affects daily life -------------------------------------- */
+  var IMPACTS = ['mild', 'daily', 'severe'];
+  var IMPACT = {
+    daily:  "You said it gets in the way of your days. That is reason enough to book an appointment. Use this plan while you wait.",
+    severe: "You said it is severe or getting worse. Ask to be seen today or as soon as you can, and say what is getting worse."
+  };
+  var STEP_SEVERE = "Book an appointment with a doctor. Take the questions in this plan with you.";
+
+  /* ---- no natural periods: nothing may lean on them ------------------------ */
+  var NO_PERIODS = [
+    ["If your periods are heavy, ask for ferritin as well as a blood count. Do not take iron without a test.", "Ask for a blood count with ferritin, which shows your iron stores. Do not take iron without a test."],
+    ["Periods are a common cause of low iron. Ask for ferritin as well as a blood count, and do not take iron without a test.", "Ask for a blood count with ferritin, which shows your iron stores. Do not take iron without a test."],
+    [" Tell your doctor about heavy periods.", ""],
+    [" and, if your periods have changed or stopped, early menopause", " and early menopause"],
+    ["If your periods have changed or you have new facial hair or acne, ask about PCOS and your thyroid.", "If you have new facial hair or acne, ask about PCOS. Ask about your thyroid too."]
+  ];
+  var EARLY_CARE = { title: "Look after your bones and heart", kind: 'foundation', src: ['nEarly', 'poi'], link: "/womens-articles/early-menopause-before-45",
+    why: "When periods stop early, bones and heart lose protection. Ask why yours stopped, whether hormone treatment suits you, and about children if you want them." };
+  var EARLY_CHECKS = { title: "Have the checks that matter", kind: 'test', src: ['nEarly', 'nOsteo'], link: "/womens-articles/low-oestrogen-symptoms",
+    why: "After an early menopause, ask about blood pressure, cholesterol and your bones, next to the screening offered in your country." };
+  var EARLY_TEXT = "You may feel well, but periods that stop early need a check. Hormones from the ovaries protect your bones and heart.";
+  var SUPP_SEVERE = "None for now. With symptoms this strong, the cause comes first. Ask a doctor or pharmacist before you take anything.";
 
   /* ======================================================================== *
-   * LOGIKA
+   * SELECTION
    * ======================================================================== */
+  var AGES = ['u30', '30s', '40s', '50s', '60plus'];
+  var AGE_LABEL = { u30: 'Under 30', '30s': '30 to 39', '40s': '40 to 49', '50s': '50 to 59', '60plus': '60 or over' };
+  var PERIODS = ['regular', 'changing', 'stopped', 'other', 'baby'];
+  var PERIOD_LABEL = { regular: 'Regular periods', changing: 'Changing periods', stopped: 'No period for a year or more', other: 'No natural periods', baby: 'Pregnant or after a birth' };
 
-  /* Saugus get su 'optimise' fallback. */
-  function pick(map, track, goal) {
-    var t = map[track] || map.men;
-    return t[goal] || t.optimise;
+  function has(a, v) { return a.indexOf(v) !== -1; }
+  function normalise(x) {
+    x = x || {};
+    var t = x.track === 'women' ? 'women' : 'men';
+    var baby = t === 'women' && x.periods === 'baby' && x.ageBand !== '60plus';
+    return { track: t, goal: has(GOALS[t], x.goal) ? x.goal : 'optimise', stage: has(STAGES, x.stage) && !(baby && x.stage === 'on_treatment') ? x.stage : 'starting',
+             ageBand: has(AGES, x.ageBand) ? x.ageBand : null,
+             periods: (t === 'women' && has(PERIODS, x.periods) && !(x.periods === 'baby' && x.ageBand === '60plus')) ? x.periods : null,
+             impact: (has(IMPACTS, x.impact) && x.goal !== 'optimise') ? x.impact : null };
+  }
+  /* young: before 40 · peri: 40 to 59 · after: past the last period */
+  function lifeOf(p) {
+    if (p.track !== 'women') return null;
+    if (p.ageBand === '60plus') return 'after';
+    if (p.ageBand === 'u30' || p.ageBand === '30s' || p.periods === 'baby') return 'young';
+    return p.periods === 'stopped' ? 'after' : 'peri';
+  }
+  function byLife(m, life) { return m[life] || m.peri || m.young; }
+  function label(h) { return LABEL[h] || h; }
+  function ln(h) { return { href: h, label: label(h) }; }
+  function srcOf(ids) { return ids.map(function (i) { return { id: i, label: SRC[i].t, href: SRC[i].u }; }); }
+
+  function mirror(p, life) {
+    var m = p.periods === 'baby' ? BABY.mirror[p.goal] : (life ? MIRROR.women[life][p.goal] : MIRROR.men[p.goal]);
+    if (!life && p.stage === 'on_treatment' && ON_TREAT.men[p.goal + 'Mirror']) m = { h: m.h, s: ON_TREAT.men[p.goal + 'Mirror'] };
+    var extra = '';
+    if (life === 'young' && p.goal === 'optimise' && p.periods === 'stopped') return { headline: m.h, sub: EARLY_TEXT, note: '' };
+    if (p.periods === 'baby') extra = BABY.note;
+    else if (!life) { if (p.ageBand) extra = AGE_NOTE.men[p.ageBand]; }
+    else if (life === 'young' && p.periods === 'stopped') extra = "Periods that have stopped before 40 need a doctor's check, even if you feel well.";
+    else if (life === 'after' && p.ageBand === '40s') extra = "If your periods stopped before 45, ask about early menopause. Treatment protects your bones and heart.";
+    else if (life === 'peri' && p.periods === 'regular' && p.goal !== 'cycles') extra = "You can be in perimenopause while your periods are still regular.";
+    else if (p.periods === 'other') extra = "Without natural periods, your symptoms and age are a better guide than your cycle.";
+    return { headline: m.h, sub: m.s, note: extra };
   }
 
-  /* Profilio normalizavimas: niekada negrazina nevalidaus profilio. */
-  function normalise(input) {
-    input = input || {};
-    var track = (input.track === 'women') ? 'women' : 'men';
-    var goal = input.goal;
-    if (GOALS[track].indexOf(goal) === -1) goal = 'optimise';
-    var stage = input.stage;
-    if (['starting', 'normal_but_off', 'have_bloods'].indexOf(stage) === -1) stage = 'starting';
-    var ageBand = input.ageBand;
-    if (['u30', '30s', '40s', '50s', '60plus'].indexOf(ageBand) === -1) ageBand = null;
-    return { track: track, goal: goal, stage: stage, ageBand: ageBand };
+  function flags(p, life) {
+    var f = FLAGS[p.track][p.goal], soon = f.soon.slice(), src = f.src.slice();
+    function front(k) { soon.unshift(FLAG_LIFE[k].t); src.push(FLAG_LIFE[k].src); }
+    if (life === 'after') front(p.ageBand === '60plus' && (p.periods === 'regular' || p.periods === 'changing') ? 'sixty' : 'after');
+    if (p.periods === 'stopped' && (life === 'young' || p.ageBand === '40s')) front('early');
+    if (life === 'after') soon = soon.filter(function (t) { return t !== FLAGS.women.cycles.soon[1] && t !== FLAGS.women.flushes.soon[2]; });
+    if (p.ageBand === '50s' || p.periods === 'stopped') soon = soon.filter(function (t) { return t !== FLAGS.women.flushes.soon[2]; });
+    var now = f.now.slice();
+    function no(list) { return function (t) { return !has(list, t); }; }
+    if (life === 'after' || p.ageBand === '50s') { soon = soon.filter(no(FLAG_FIX.birth)); now = now.filter(no(FLAG_FIX.birth)); }
+    if (life === 'after' || p.periods === 'other' || p.periods === 'stopped' || p.periods === 'baby') soon = soon.filter(no(FLAG_FIX.periods));
+    if (p.periods === 'baby') soon = soon.filter(no([FLAGS.women.weight.soon[1], FLAGS.women.flushes.soon[2]]));
+    if (life === 'after' && p.goal === 'cycles') { soon = soon.slice(0, 1).concat(FLAG_FIX.cyclesAfter.soon); now = FLAG_FIX.cyclesAfter.now.slice(); }
+    if (p.periods === 'baby' && p.goal === 'cycles') { soon = [FLAGS.women.cycles.soon[1]].concat(BABY.cycles.soon); now = BABY.cycles.now.slice(); }
+    if (p.periods === 'baby') { soon = [BABY.flag].concat(soon.filter(function (t) { return t !== FLAGS.women.cycles.soon[1]; })); now = now.concat(BABY.now); src.push('cdcMat'); }
+    return { impact: p.impact ? IMPACT[p.impact] || '' : '', severe: p.impact === 'severe', soon: soon.slice(0, 5), now: now, src: srcOf(src), crisis: has(now, NOW_SELF) || p.periods === 'baby' };
   }
 
-  /* MIRROR sudejimas: headline + (age note) + sub + (stage lead). */
-  function buildMirror(p) {
-    var m = pick(MIRROR, p.track, p.goal);
-    var bits = [];
-    if (p.ageBand && AGE_NOTE[p.track][p.ageBand]) bits.push(AGE_NOTE[p.track][p.ageBand]);
-    bits.push(m.sub);
-    if (STAGE_LEAD[p.stage]) bits.push(STAGE_LEAD[p.stage]);
-    return { headline: m.headline, sub: bits.join(' ') };
-  }
-
-  /* Sverto perrikiavimas pagal stage (visada islaiko 3). */
-  function reorderLevers(levers, stage) {
-    var l = levers.slice();
-    if (stage === 'normal_but_off') {            // reikia patvirtinti skaiciu -> 'test' i virsu
-      l.sort(function (a, b) { return (b.kind === 'test') - (a.kind === 'test'); });
-    } else if (stage === 'have_bloods') {        // jau tyresi -> 'test' i apacia
-      l.sort(function (a, b) { return (a.kind === 'test') - (b.kind === 'test'); });
-    } else {                                     // starting -> 'foundation' i virsu
-      l.sort(function (a, b) { return (b.kind === 'foundation') - (a.kind === 'foundation'); });
+  function lv(x) { return { title: x.title, why: x.why, kind: x.kind, link: x.link, linkLabel: x.link ? label(x.link) : '', src: srcOf(x.src) }; }
+  function levers(p, life) {
+    if (p.periods === 'baby') {
+      var b = BABY.lever[p.goal];
+      return BABY.levers.map(function (x, i) { return lv(i ? x : { title: x.title, why: b[0], kind: x.kind, link: x.link, src: b[1] }); });
     }
+    var l = (life ? byLife(LEVERS.women[p.goal], life) : LEVERS.men[p.goal]).slice();
+    var ot = p.stage === 'on_treatment' && life !== 'young' && ON_TREAT[p.track][p.goal];
+    if (ot) l[ot[0]] = ot[1];
+    if (life === 'young' && p.goal === 'optimise' && p.periods === 'stopped') { l[1] = EARLY_CARE; l[2] = EARLY_CHECKS; }
+    if (life === 'young' && p.goal === 'optimise' && p.periods === 'other') l[1] = L.meals;
+    var young = p.ageBand === 'u30' || p.ageBand === '30s';
+    return l.map(lv).map(function (x) {
+      if (p.periods === 'other' || p.periods === 'stopped') NO_PERIODS.forEach(function (r) { x.why = x.why.replace(r[0], r[1]); });
+      /* pages written for people over 40 */
+      if (young && /-after-40$/.test(x.link)) { x.link = /sleep/.test(x.link) ? '/tools/sleep-quality-score' : '/workout-generator'; x.linkLabel = label(x.link); }
+      return x;
+    });
+  }
+
+  function asks(p, life) {
+    if (p.periods === 'baby') return BABY.ask.slice();
+    var q = ((ASK_LIFE[life] && ASK_LIFE[life][p.goal]) || ASK[p.track][p.goal]).slice();
+    if (p.stage !== 'on_treatment') return q;
+    var i = -1; q.forEach(function (x, j) { if (/testosterone|HRT/.test(x)) i = j; });
+    q.splice(i < 0 ? 2 : i, 1); q.unshift(ON_TREAT[p.track].ask);
+    return q;
+  }
+  function test(p, life) {
+    var c;
+    if (p.periods === 'baby') c = BABY.test;
+    else if (life) c = TEST.women[life][p.stage];
+    else c = TEST.men[(p.goal === 'optimise' && p.stage === 'starting') ? 'starting_well' : p.stage];
+    return { title: c.title, body: c.body, links: c.links.map(ln), src: srcOf(c.src), ask: asks(p, life) };
+  }
+
+  function foods(p, life) {
+    var f = p.periods === 'baby' ? BABY.food : (life === 'after' && p.goal === 'cycles') ? FOOD_AFTER_CYCLES : FOOD[p.track][p.goal];
+    function mk(s) { return { name: label('/foods/' + s), href: '/foods/' + s }; }
+    return { boosters: f.eat.map(mk), limits: f.ease.map(mk), note: f.note, seeAll: '/foods' };
+  }
+
+  var V_LABEL = { low: 'Only if you are low', risk: 'If you are low or vegan', weak: 'Weak evidence', winter: 'Useful in winter', small: 'May help a little', good: 'Good proof', ask: 'Ask a pharmacist first' };
+  function supps(p, life) {
+    var s = (life === 'after' && p.goal === 'cycles') ? SUPP_AFTER_CYCLES : SUPP[p.track][p.goal];
+    if (life === 'young' && p.goal === 'flushes') s = SUPP_YOUNG_FLUSHES;
+    if (p.impact === 'severe') s = { list: [], skip: s.skip, note: SUPP_SEVERE };
+    if (p.periods === 'baby') s = { list: [], skip: [], note: BABY.supp };
+    return { note: s.note || '', list: s.list.map(function (r) { return { name: label('/supplements/' + r[0]), href: '/supplements/' + r[0], verdict: r[1], verdictLabel: V_LABEL[r[1]], note: life === 'after' ? r[2].replace('eases PMS and mild low mood', 'eases mild low mood') : r[2] }; }),
+             skip: s.skip.map(function (x) { return ln('/supplements/' + x); }), seeAll: '/supplements-guide' };
+  }
+
+  function tools(p, life) {
+    var order = [life ? TOOL_GOAL.women[life][p.goal] : TOOL_GOAL.men[p.goal],
+                 life ? TOOL_STAGE.women[life][p.stage] : TOOL_STAGE.men[p.stage]].concat(TOOL_MORE[p.track][p.goal]);
+    if (!life && p.goal === 'optimise') order.splice(1, 1);
+    if (p.ageBand === '50s' || p.ageBand === '60plus') order.splice(2, 0, '/age-well');
+    var drop = {};
+    if (life === 'after') { drop['/menopause-stage-quiz'] = drop['/tools/ovulation-cycle-calculator'] = drop['/hormone-tracker'] = 1; }
+    if (life === 'young') { drop['/hrt-checker'] = 1; if (p.goal === 'cycles' && p.periods === 'stopped') drop['/tools/ovulation-cycle-calculator'] = 1; }
+    if (p.periods === 'other' || p.periods === 'baby') drop['/tools/ovulation-cycle-calculator'] = 1;
+    if (p.periods === 'baby') { drop['/tools/hormone-imbalance-check'] = 1; order = ['/tools/cortisol-stress-check', '/tools/sleep-quality-score']; }
+    if (p.stage === 'on_treatment') drop['/hrt-checker'] = life === 'after' ? 0 : 1;
+    if (life === 'after') order.push('/workout-generator');
+    var seen = {}, out = [];
+    order.forEach(function (h) { if (h && !seen[h] && !drop[h]) { seen[h] = 1; out.push({ href: h, name: TOOL[h].n, blurb: TOOL[h].b }); } });
+    return out.slice(0, 4);
+  }
+
+  function reading(p, life, used) {
+    var r = p.periods === 'baby' ? BABY.read : (life ? READ.women[life][p.goal] : READ.men[p.goal]), out = [];
+    r.forEach(function (h) { if (!used[h] && out.length < 4) { used[h] = 1; out.push(ln(h)); } });
+    return out;
+  }
+
+  function steps(p, life) {
+    var l = (life === 'after' && p.goal === 'cycles') ? STEP_LIST.women_optimise : STEP_LIST[p.track + '_' + p.goal];
+    l = l.slice();
+    if (life === 'young' && p.goal === 'flushes') {
+      l[3] = "Book an appointment to look for the cause. Take your notes with you.";
+      l[8] = "Read the leaflets of your medicines. Some cause sweating or flushes.";
+      l[13] = "Write your period dates next to your flushes.";
+    }
+    if (p.periods === 'baby') l = BABY.steps.slice();
+    if (life === 'after' && p.goal === 'cycles') l[0] = "Book an appointment about the bleeding this week, even if it has stopped.";
+    if (p.impact === 'severe') {
+      var ix = 14; l.forEach(function (x, i) { if (i && i < 14 && /Book a|Ask for thyroid|Ask a doctor about CBT/.test(x)) ix = i; });
+      l[ix] = l[0]; l[0] = STEP_SEVERE;
+    }
+    if (life === 'young' && p.goal === 'optimise' && p.periods !== 'baby') l[14] = "Look back: which two habits do you want to keep?";
     return l;
   }
 
-  function foodHref(f) { return f.slug ? ('/foods/' + f.slug) : '/foods'; }
-
-  /* Maisto atranka: boosters (top5 pagal goal+track+score) + limits (top3). */
-  function selectFoods(track, goal) {
-    function inTrack(f) { return f.track === track || f.track === 'both'; }
-
-    // BOOSTERS
-    var boosters = FOODS.filter(function (f) {
-      return !f.limit && inTrack(f) && f.goals.indexOf(goal) !== -1;
-    }).sort(function (a, b) { return b.score - a.score; });
-
-    if (boosters.length < 5) {                   // padding is bendro track top-score
-      var have = {};
-      boosters.forEach(function (f) { have[f.name] = true; });
-      var pad = FOODS.filter(function (f) {
-        return !f.limit && inTrack(f) && !have[f.name];
-      }).sort(function (a, b) { return b.score - a.score; });
-      boosters = boosters.concat(pad);
-    }
-    boosters = boosters.slice(0, 5).map(function (f) {
-      return { name: f.name, score: f.score, href: foodHref(f) };
-    });
-
-    // LIMITS: goal-relevant pirma, tada bendri; sort asc (blogiausi virsuje)
-    var limits = FOODS.filter(function (f) { return f.limit && inTrack(f); })
-      .sort(function (a, b) {
-        var ra = f_rel(a) ? 1 : 0, rb = f_rel(b) ? 1 : 0;
-        if (rb !== ra) return rb - ra;
-        return a.score - b.score;
-      })
-      .slice(0, 3)
-      .map(function (f) { return { name: f.name, score: f.score, href: foodHref(f) }; });
-
-    function f_rel(f) { return f.goals.indexOf(goal) !== -1; }
-
-    return { boosters: boosters, limits: limits };
-  }
-
-  /* Irankio parinkimas. */
-  function selectTool(track, stage) {
-    var href = (TOOL_MAP[track] && TOOL_MAP[track][stage]) ||
-               (track === 'women' ? '/hormone-quiz' : '/testosterone-test');
-    var d = TOOL_DETAILS[href] || { name: '', blurb: '' };
-    return { href: href, name: d.name, blurb: d.blurb };
-  }
-
-  /* Klausimu parinkimas -> pridedam pilna href. */
-  function selectQuestions(track, goal) {
-    return pick(Q_MAP, track, goal).map(function (q) {
-      return { href: '/questions/' + q.slug, label: q.label };
-    });
-  }
-
-  /* Savaitiniai zingsniai + sios savaites vienas (rotacija pagal weekIndex). */
-  function selectSteps(track, goal, weekIndex) {
-    var list = STEP_LIST[track + '_' + goal] || STEP_LIST[track + '_optimise'];
-    var idx = (typeof weekIndex === 'number' && weekIndex >= 0) ? (weekIndex % list.length) : 0;
-    return { thisWeek: list[idx], all: list.slice() };
-  }
-
-  /* Apytikslis "starting estimate" (NE matavimas). Pasirinktinai rodomas. */
-  function estimateReadiness(profile) {
-    var p = normalise(profile);
-    var base = 62;
-    if (p.stage === 'have_bloods') base += 4;
-    else if (p.stage === 'starting') base -= 3;
-    var score = Math.max(38, Math.min(74, base));
-    var label = score < 50 ? 'Lots of room to move'
-              : (score < 66 ? 'Room to move' : 'A solid base to build on');
-    return {
-      score: score,
-      label: label,
-      isEstimate: true,
-      note: "A starting estimate from your answers, not a measurement. Your tool result will give you a truer number."
-    };
-  }
-
-
-  /* ====================================================================== *
-   * NX: pilna turinio biblioteka + kontekstine atranka (visi linkai deep). *
-   * Datasets is CMS (slug'ai realūs). Atranka pagal goal keywords + track. *
-   * ==================================================================== */
-  var DATA_FOODS = [{"name":"Energy drinks","slug":"energy-drinks","effect":"Limit","group":"Drinks","kw":"energy drinks testosterone, caffeine sleep testosterone, energy drinks hormones Cutting them helps anyone relying on them through the afternoon or evening, especially younger men chasing energy and \"gains\""},{"name":"Refined seed oils","slug":"seed-oils","effect":"Limit","group":"Healthy Fats","kw":"seed oils testosterone, vegetable oils hormones, omega-6 inflammation Avoiding them helps anyone eating a lot of fried food, takeaways or packaged products, where these oils hide"},{"name":"Pistachios","slug":"pistachios","effect":"Supports","group":"Nuts & Seeds","kw":"pistachios erectile function, pistachios testosterone, magnesium nuts hormones Men interested in blood-flow and heart health, and anyone wanting a magnesium- and protein-rich snack"},{"name":"Cinnamon","slug":"cinnamon","effect":"Supports","group":"Herbs & Spices","kw":"cinnamon testosterone, cinnamon PCOS, cinnamon insulin blood sugar Women with PCOS or irregular cycles, and anyone with blood-sugar swings or insulin resistance"},{"name":"Tomatoes","slug":"tomatoes","effect":"Supports","group":"Vegetables","kw":"tomatoes testosterone, lycopene prostate, tomatoes sperm quality Men focused on prostate and sperm health, and anyone whose diet is light on brightly coloured, antioxidant-rich vegetables"},{"name":"Bee pollen","slug":"bee-pollen","effect":"Moderation","group":"Superfoods & other","kw":"bee pollen benefits, bee pollen testosterone, bee pollen energy The curious wanting a nutrient-dense natural tonic — with realistic expectations"},{"name":"Camu camu","slug":"camu-camu","effect":"Moderation","group":"Superfoods & other","kw":"camu camu benefits, camu camu vitamin c, antioxidant superfood Anyone wanting a concentrated natural antioxidant and vitamin C source"},{"name":"Celery","slug":"celery","effect":"Moderation","group":"Vegetables","kw":"celery testosterone, celery benefits for men, apigenin The curious wanting a low-calorie, hydrating addition — with realistic expectations"},{"name":"Oat straw (avena sativa)","slug":"oat-straw","effect":"Moderation","group":"Herbs & Spices","kw":"avena sativa benefits, oat straw testosterone, oat straw tonic The curious wanting a calming traditional tonic — with realistic expectations"},{"name":"Raw honey","slug":"raw-honey","effect":"Moderation","group":"Superfoods & other","kw":"honey benefits for men, honey testosterone, raw honey antioxidants Anyone replacing refined sugar with something less processed"},{"name":"Royal jelly","slug":"royal-jelly","effect":"Moderation","group":"Superfoods & other","kw":"royal jelly benefits, royal jelly testosterone, royal jelly fertility The curious wanting a traditional tonic — with realistic expectations"},{"name":"Maca","slug":"maca","effect":"Moderation","group":"Superfoods & other","kw":"maca root benefits, maca libido, maca for hormones Men and women wanting a libido and energy nudge; women in perimenopause"},{"name":"Saffron","slug":"saffron","effect":"Moderation","group":"Herbs & Spices","kw":"saffron benefits, saffron libido, saffron mood pms Anyone with low mood or libido; women with PMS symptoms"},{"name":"Fenugreek","slug":"fenugreek","effect":"Moderation","group":"Herbs & Spices","kw":"fenugreek benefits, fenugreek testosterone, fenugreek for women Men and women with low libido; men supporting strength training"},{"name":"Cacao nibs","slug":"cacao-nibs","effect":"Supports","group":"Superfoods & other","kw":"cacao nibs benefits, raw cacao magnesium, cocoa flavonoids Anyone who wants chocolate's benefits without the sugar trade-off"},{"name":"Seaweed","slug":"seaweed","effect":"Supports","group":"Vegetables","kw":"seaweed iodine thyroid, seaweed estrogen, iodine hormones Anyone low on iodine; those supporting thyroid health"},{"name":"Kimchi & sauerkraut","slug":"kimchi","effect":"Supports","group":"Fermented","kw":"kimchi benefits, fermented foods hormones, gut health estrogen Anyone supporting gut health; women interested in healthy estrogen metabolism"},{"name":"Miso","slug":"miso","effect":"Moderation","group":"Fermented","kw":"miso benefits, fermented soy, miso probiotics Anyone wanting a gut-friendly flavour base; women seeking dietary phytoestrogens"},{"name":"Tempeh","slug":"tempeh","effect":"Supports","group":"Fermented","kw":"tempeh benefits, tempeh estrogen, fermented soy protein Anyone wanting high-quality plant protein; women seeking dietary phytoestrogens"},{"name":"Natto","slug":"natto","effect":"Supports","group":"Fermented","kw":"natto benefits, natto estrogen, fermented soy menopause Women navigating perimenopause and menopause; anyone wanting K2 and gut benefits"},{"name":"Licorice (real / black)","slug":"licorice","effect":"Limit","group":"Herbs & Spices","kw":"licorice testosterone, does licorice lower testosterone, glycyrrhizin hormones Regular consumers of real black licorice or licorice-root tea/supplements"},{"name":"Refined flour & white bread","slug":"refined-flour","effect":"Limit","group":"Grains & carbs","kw":"refined carbs testosterone, white bread hormones, refined flour insulin Anyone basing meals on white bread, pastries and refined-flour products"},{"name":"Ultra-processed foods","slug":"ultra-processed-foods","effect":"Limit","group":"Limit","kw":"ultra processed food hormones, processed food testosterone, ultra processed insulin Anyone whose diet is built mainly on packaged, ready-to-eat products"},{"name":"Processed meat","slug":"processed-meat","effect":"Limit","group":"Meat & Eggs","kw":"processed meat testosterone, processed meat hormones, cured meat sperm Regular eaters of bacon, sausages, salami, hot dogs and deli meats"},{"name":"Fast food & fried food","slug":"fast-food","effect":"Limit","group":"Limit","kw":"fast food testosterone, fried food hormones, junk food testosterone Frequent fast-food and deep-fried-food eaters"},{"name":"Trans fats & margarine","slug":"trans-fats","effect":"Limit","group":"Limit","kw":"trans fats testosterone, margarine hormones, partially hydrogenated oils Anyone eating processed baked goods, fried fast food, or old hydrogenated margarines"},{"name":"Sugary drinks","slug":"sugary-drinks","effect":"Limit","group":"Drinks","kw":"sugary drinks hormones, soda testosterone, liquid sugar insulin Daily soda/juice/energy-drink consumers"},{"name":"Added sugar","slug":"added-sugar","effect":"Limit","group":"Limit","kw":"sugar and testosterone, does sugar lower testosterone, sugar insulin hormones Anyone with a high-sugar diet, insulin resistance, or PCOS"},{"name":"Beer","slug":"beer","effect":"Limit","group":"Drinks","kw":"beer and testosterone, does beer cause estrogen, beer hormones Daily beer drinkers; the \"few pints every night\" pattern"},{"name":"Alcohol (spirits & hard liquor)","slug":"alcohol","effect":"Limit","group":"Drinks","kw":"does alcohol lower testosterone, alcohol and testosterone, alcohol hormones Anyone drinking heavily or daily; the effect is dose-dependent"},{"name":"Water","slug":"water","effect":"Supports","group":"Drinks","kw":"hydration cortisol, water hormones, dehydration testosterone Everyone — especially the active and anyone who runs on coffee"},{"name":"Coffee","slug":"coffee","effect":"Moderation","group":"Drinks","kw":"coffee testosterone, caffeine testosterone, coffee cortisol Active people using it pre-exercise; moderate coffee drinkers"},{"name":"Green tea","slug":"green-tea","effect":"Supports","group":"Drinks","kw":"green tea testosterone, green tea estrogen, green tea antioxidants Anyone wanting antioxidants and a gentle, calm energy lift"},{"name":"Dark chocolate (70 %+)","slug":"dark-chocolate","effect":"Moderation","group":"Superfoods & other","kw":"dark chocolate testosterone, cocoa testosterone, magnesium chocolate Anyone low on magnesium, or replacing sugary snacks"},{"name":"Turmeric","slug":"turmeric","effect":"Supports","group":"Herbs & Spices","kw":"turmeric testosterone, turmeric estrogen, curcumin inflammation Anyone with inflammation; those protecting reproductive-cell health"},{"name":"Ginger","slug":"ginger","effect":"Supports","group":"Herbs & Spices","kw":"ginger testosterone, ginger benefits for men, ginger fertility Men focused on fertility; anyone with inflammation or digestive issues"},{"name":"Sweet potato","slug":"sweet-potato","effect":"Supports","group":"Grains & carbs","kw":"sweet potato testosterone, vitamin a testosterone, complex carbs hormones Active people; anyone wanting a nutrient-dense carb over refined options"},{"name":"Brown rice","slug":"brown-rice","effect":"Supports","group":"Grains & carbs","kw":"brown rice testosterone, complex carbs hormones, whole grains magnesium Active people; anyone replacing refined carbs"},{"name":"Quinoa","slug":"quinoa","effect":"Supports","group":"Grains & carbs","kw":"quinoa hormones, quinoa protein minerals, complex carbs testosterone Anyone wanting protein-rich, mineral-dense complex carbs"},{"name":"Oats","slug":"oats","effect":"Supports","group":"Grains & carbs","kw":"oats testosterone, oats magnesium, complex carbs hormones Anyone needing steady energy; active people fuelling training"},{"name":"Bananas","slug":"bananas","effect":"Supports","group":"Fruit","kw":"bananas testosterone, banana b6 pms, carbs cortisol Active people; anyone needing convenient clean-carb energy"},{"name":"Citrus","slug":"citrus","effect":"Supports","group":"Fruit","kw":"citrus vitamin c hormones, vitamin c cortisol, oranges testosterone Anyone under stress or wanting to support cortisol balance"},{"name":"Cherries (tart)","slug":"cherries","effect":"Supports","group":"Fruit","kw":"tart cherry sleep, cherries melatonin, sleep testosterone Anyone with poor sleep or exercise-related inflammation"},{"name":"Watermelon","slug":"watermelon","effect":"Supports","group":"Fruit","kw":"watermelon testosterone, watermelon citrulline, citrulline blood flow Anyone focused on circulation and blood flow; hot-weather hydration"},{"name":"Pomegranate","slug":"pomegranate","effect":"Supports","group":"Fruit","kw":"pomegranate testosterone, pomegranate juice testosterone, pomegranate polyphenols Anyone focused on circulation, antioxidants, or a gentle hormone nudge"},{"name":"Blueberries & berries","slug":"blueberries","effect":"Supports","group":"Fruit","kw":"berries testosterone, blueberries hormones, antioxidants testosterone Anyone wanting a low-sugar fruit that protects hormone-producing cells"},{"name":"Onions","slug":"onions","effect":"Supports","group":"Vegetables","kw":"onions testosterone, onion juice testosterone, quercetin antioxidant Anyone wanting flavour-led hormone and gut support"},{"name":"Garlic","slug":"garlic","effect":"Supports","group":"Vegetables","kw":"garlic testosterone, does garlic boost testosterone, garlic cortisol Anyone wanting flavour-led hormone and immune support"},{"name":"Mushrooms","slug":"mushrooms","effect":"Supports","group":"Vegetables","kw":"mushrooms estrogen, white button mushrooms testosterone, mushrooms vitamin d Anyone low on vitamin D; those interested in estrogen balance"},{"name":"Beets","slug":"beets","effect":"Supports","group":"Vegetables","kw":"beetroot testosterone, beets nitric oxide, beetroot blood flow Anyone focused on circulation, exercise performance, or blood pressure"},{"name":"Asparagus","slug":"asparagus","effect":"Supports","group":"Vegetables","kw":"asparagus testosterone, asparagus fertility, asparagus folate Anyone supporting fertility, gut health, or folate intake"},{"name":"Kale","slug":"kale","effect":"Supports","group":"Vegetables","kw":"kale hormones, kale estrogen, leafy greens hormones Anyone wanting cruciferous + leafy-green benefits in one vegetable"},{"name":"Cauliflower","slug":"cauliflower","effect":"Supports","group":"Vegetables","kw":"cauliflower estrogen, cruciferous vegetables, low carb swap hormones Anyone wanting cruciferous benefits in a mild, adaptable form"},{"name":"Brussels sprouts","slug":"brussels-sprouts","effect":"Supports","group":"Vegetables","kw":"brussels sprouts estrogen, cruciferous vegetables, DIM foods Anyone managing estrogen balance; those wanting more cruciferous variety"},{"name":"Broccoli","slug":"broccoli","effect":"Supports","group":"Vegetables","kw":"broccoli estrogen, cruciferous vegetables estrogen, DIM foods Anyone managing estrogen balance or excess (men and women)"},{"name":"Spinach & leafy greens","slug":"spinach","effect":"Supports","group":"Vegetables","kw":"spinach testosterone, leafy greens magnesium, magnesium testosterone Anyone low on magnesium (most people) or iron"},{"name":"Beans","slug":"beans","effect":"Supports","group":"Legumes","kw":"beans hormones, beans gut health, legumes blood sugar Anyone steadying blood sugar or supporting gut health"},{"name":"Soy, tofu & edamame","slug":"soy-tofu","effect":"Supports","group":"Legumes","kw":"does soy increase estrogen, is soy bad for men, soy for menopause Women in menopause; anyone wanting complete plant protein"},{"name":"Chickpeas","slug":"chickpeas","effect":"Supports","group":"Legumes","kw":"chickpeas hormones, chickpeas blood sugar, legumes protein Anyone steadying blood sugar; plant-forward eaters"},{"name":"Lentils","slug":"lentils","effect":"Supports","group":"Legumes","kw":"lentils hormones, legumes and testosterone, lentils blood sugar Anyone steadying blood sugar; plant-forward eaters needing iron and zinc"},{"name":"Chia seeds","slug":"chia-seeds","effect":"Supports","group":"Nuts & Seeds","kw":"chia seeds hormones, chia blood sugar, chia omega-3 Anyone managing blood sugar, energy dips or digestion"},{"name":"Sesame seeds","slug":"sesame-seeds","effect":"Supports","group":"Nuts & Seeds","kw":"sesame seeds estrogen, sesame lignans, tahini calcium Postmenopausal women; anyone wanting plant calcium and zinc"},{"name":"Flaxseed","slug":"flaxseed","effect":"Supports","group":"Nuts & Seeds","kw":"flaxseed estrogen, flax seeds menopause, flaxseed for hormones Women managing menopausal symptoms or estrogen balance"},{"name":"Pumpkin seeds","slug":"pumpkin-seeds","effect":"Supports","group":"Nuts & Seeds","kw":"pumpkin seeds testosterone, pumpkin seeds zinc, pumpkin seeds magnesium Anyone low on magnesium or zinc; men supporting prostate health"},{"name":"Brazil nuts","slug":"brazil-nuts","effect":"Supports","group":"Nuts & Seeds","kw":"brazil nuts testosterone, brazil nuts selenium, selenium thyroid Almost everyone — selenium shortfall is common and easily fixed"},{"name":"Almonds","slug":"almonds","effect":"Supports","group":"Nuts & Seeds","kw":"almonds testosterone, almonds magnesium, vitamin e hormones Anyone low on magnesium or vitamin E; snackers seeking a better default"},{"name":"Walnuts","slug":"walnuts","effect":"Supports","group":"Nuts & Seeds","kw":"walnuts testosterone, walnuts sperm quality, walnuts omega-3 Men focused on fertility; anyone short on plant omega-3s"},{"name":"Extra-virgin olive oil","slug":"extra-virgin-olive-oil","effect":"Supports","group":"Healthy Fats","kw":"olive oil testosterone, does olive oil boost testosterone, extra virgin olive oil hormones Everyone — one of the simplest, best-evidenced hormone-supporting fats"},{"name":"Avocado","slug":"avocado","effect":"Supports","group":"Healthy Fats","kw":"avocado testosterone, avocado boron, avocado for hormones Anyone on a low-fat diet; those wanting boron and healthy fats together"},{"name":"Kefir","slug":"kefir","effect":"Supports","group":"Dairy","kw":"kefir benefits hormones, kefir probiotics gut, kefir estrogen Anyone prioritising gut health and the gut–hormone connection"},{"name":"Greek yogurt","slug":"greek-yogurt","effect":"Supports","group":"Dairy","kw":"greek yogurt hormones, yogurt probiotics gut, yogurt protein Anyone supporting gut health, protein intake, or bones"},{"name":"Shrimp & prawns","slug":"shrimp","effect":"Supports","group":"Seafood","kw":"shrimp benefits, prawns protein, selenium foods Anyone wanting high-protein, low-fat seafood with useful trace minerals"},{"name":"Mackerel","slug":"mackerel","effect":"Supports","group":"Seafood","kw":"mackerel benefits, mackerel omega-3, fatty fish testosterone Anyone wanting maximum omega-3 and vitamin D per serving"},{"name":"Sardines","slug":"sardines","effect":"Supports","group":"Seafood","kw":"sardines benefits, sardines testosterone, omega-3 hormones Anyone wanting the salmon benefits on a budget, and women building bone strength"},{"name":"Salmon","slug":"salmon","effect":"Supports","group":"Seafood","kw":"salmon testosterone, fatty fish testosterone, omega-3 hormones Anyone short on oily fish or sunlight — most people living in northern climates"},{"name":"Liver & organ meats","slug":"liver","effect":"Supports","group":"Meat & Eggs","kw":"beef liver benefits, organ meat hormones, liver vitamin a Anyone running low on iron, B12 or vitamin A — quietly common"},{"name":"Chicken & turkey","slug":"chicken","effect":"Supports","group":"Meat & Eggs","kw":"chicken protein testosterone, lean protein hormones, turkey benefits Anyone building or protecting muscle on a leaner diet"},{"name":"Grass-fed beef","slug":"grass-fed-beef","effect":"Supports","group":"Meat & Eggs","kw":"does beef increase testosterone, red meat and testosterone, grass fed beef hormones Men on low-meat diets; women prone to low iron"},{"name":"Eggs","slug":"eggs","effect":"Supports","group":"Meat & Eggs","kw":"do eggs increase testosterone, eggs and testosterone, egg yolk hormones Anyone relying on egg-white-only or low-fat breakfasts"},{"name":"Oysters","slug":"oysters","effect":"Supports","group":"Seafood","kw":"oysters testosterone, do oysters increase testosterone, zinc foods testosterone Anyone eating little red meat or shellfish — the pattern most likely to run low on zinc"},{"name":"Kiwi","slug":"kiwi","effect":"Supports","group":"Fruit","kw":"kiwi sleep testosterone, kiwifruit vitamin c hormones, kiwi before bed sleep vitamin C antioxidant sleep onset quality"},{"name":"Mussels","slug":"mussels","effect":"Supports","group":"Seafood","kw":"mussels nutrition hormones, mussels b12 selenium, sustainable shellfish testosterone iron omega-3 thyroid energy"},{"name":"Clams","slug":"clams","effect":"Supports","group":"Seafood","kw":"clams nutrition, clams iron b12, shellfish for energy testosterone selenium fatigue mood libido"},{"name":"Sunflower seeds","slug":"sunflower-seeds","effect":"Supports","group":"Nuts & Seeds","kw":"sunflower seeds testosterone, vitamin e testosterone foods, sunflower seeds fertility selenium magnesium antioxidant"},{"name":"Cottage cheese","slug":"cottage-cheese","effect":"Supports","group":"Dairy","kw":"cottage cheese protein hormones, casein before bed testosterone, cottage cheese calcium bone muscle sleep recovery"},{"name":"Cod liver oil","slug":"cod-liver-oil","effect":"Supports","group":"Healthy Fats","kw":"cod liver oil testosterone, cod liver oil vitamin d, cod liver oil hormones omega-3 winter mood joints"},{"name":"Prunes","slug":"prunes","effect":"Supports","group":"Fruit","kw":"prunes boron testosterone, prunes bone density menopause, dried plums hormones free testosterone SHBG"},{"name":"Hemp seeds","slug":"hemp-seeds","effect":"Supports","group":"Nuts & Seeds","kw":"hemp seeds testosterone, hemp hearts magnesium, hemp seeds hormones zinc protein sleep mood periods"},{"name":"Spearmint & peppermint tea","slug":"spearmint-peppermint-tea","effect":"Limit","group":"Drinks","track":"men","kw":"spearmint tea testosterone, mint tea lower testosterone anti-androgen daily habit libido drive"},{"name":"Char-grilled & barbecued meat","slug":"char-grilled-meat","effect":"Limit","group":"Limit","kw":"char grilled meat testosterone, barbecued meat hormones, foods that lower testosterone inflammation"},{"name":"High-mercury predatory fish","slug":"high-mercury-fish","effect":"Limit","group":"Limit","kw":"high mercury fish hormones, mercury testosterone fertility, foods that lower testosterone"},{"name":"Artificial sweeteners","slug":"artificial-sweeteners","effect":"Moderation","group":"Limit","kw":"artificial sweeteners hormones, sweeteners testosterone gut, foods that lower testosterone"},{"name":"Canned & plastic-packaged foods","slug":"canned-plastic-packaged-foods","effect":"Limit","group":"Limit","kw":"bpa testosterone, plastic packaging hormones, endocrine disruptors foods that lower testosterone"},{"name": "Farmed fatty fish (low-quality)", "slug": "farmed-fatty-fish", "effect": "Limit", "group": "Seafood", "kw": "farmed fish hormones, farmed salmon dioxins pcbs, farmed fish pollutants Omega-3 (still present) · but potential dioxins, PCBs & other fat-soluble pollutants · variable feed quality Worth being selective for anyone eating farmed salmon or trout very frequently"},{"name": "Pre-workout stimulants", "slug": "pre-workout-stimulants", "effect": "Limit", "group": "Drinks", "kw": "pre workout testosterone, pre workout cortisol sleep, caffeine testosterone High-dose caffeine (often 150–350 mg+) · Stimulant blends · Sometimes undisclosed \\\"proprietary\\\" ingredients Worth limiting for anyone training in the evening, sleeping poorly, or already high on caffein"},{"name": "Soy protein isolate", "slug": "soy-protein-isolate", "effect": "Limit", "group": "Legumes", "kw": "soy protein isolate testosterone, soy protein hormones, is soy protein bad Concentrated soy protein · Isoflavones (genistein, daidzein) · Very little fibre or whole-food matrix Worth moderating for anyone relying heavily on soy protein powders as a main protein source"},{"name": "Grapefruit", "slug": "grapefruit", "effect": "Limit", "group": "Fruit", "kw": "grapefruit hormones, grapefruit cyp3a4, grapefruit medication interaction Vitamin C · Furanocoumarins (CYP3A4 inhibitors) · Fibre · Potassium · Antioxidants Most people can enjoy it; those on certain medicines or HRT should check with a pharmacist"},{"name": "Black pepper", "slug": "black-pepper", "effect": "Supports", "group": "Herbs & Spices", "kw": "black pepper piperine, black pepper turmeric absorption, piperine nutrients Piperine · Antioxidants · Manganese · Vitamin K · Trace minerals Anyone eating turmeric or nutrient-dense foods who wants better absorption"},{"name": "Kombucha", "slug": "kombucha", "effect": "Supports", "group": "Fermented", "kw": "kombucha hormones, kombucha gut estrogen, kombucha probiotics Live probiotic bacteria & yeasts · Tea polyphenols · Organic acids · B vitamins · Antioxidants Anyone wanting gut support and a healthier alternative to sugary or fizzy drinks"},{"name": "Artichokes", "slug": "artichokes", "effect": "Supports", "group": "Vegetables", "kw": "artichokes hormones, artichoke liver estrogen, artichoke fibre gut Fibre (~5 g/100g, incl. prebiotic inulin) · Folate · Vitamin K · Magnesium · Liver-supporting compounds (cynarin, silymarin) Anyone focused on oestrogen balance, gut health or liver support"},{"name": "Red grapes", "slug": "red-grapes", "effect": "Supports", "group": "Fruit", "kw": "red grapes resveratrol, grapes testosterone, resveratrol aromatase Resveratrol · Polyphenol antioxidants · Vitamin K · Vitamin C · Potassium Anyone wanting antioxidant support and a whole-fruit alternative to sweets"},{"name": "Pine nuts", "slug": "pine-nuts", "effect": "Supports", "group": "Nuts & Seeds", "kw": "pine nuts testosterone, pine nuts zinc, pine nuts magnesium Zinc (~6.4 mg/100g, ~58% DV) · Magnesium (~251 mg/100g, ~60% DV) · Manganese · Vitamin E · Vitamin K · Pinolenic acid Anyone wanting concentrated zinc and magnesium from a plant food"},{"name": "Cashews", "slug": "cashews", "effect": "Supports", "group": "Nuts & Seeds", "kw": "cashews testosterone, cashews zinc, cashews magnesium hormones Zinc (~5.6 mg/100g) · Magnesium (~260 mg/100g) · Copper · Monounsaturated fat · Protein Anyone eating a plant-leaning diet who needs more zinc and magnesium from food"},{"name": "Anchovies", "slug": "anchovies", "effect": "Supports", "group": "Seafood", "kw": "anchovies omega 3, anchovies vitamin d, anchovies testosterone Omega-3 (EPA & DHA) · Vitamin D · Selenium · Calcium (from the soft bones) · Protein Anyone who wants the omega-3 and vitamin D of oily fish without high mercury or high cost"},{"name": "Scallops", "slug": "scallops", "effect": "Supports", "group": "Seafood", "kw": "scallops nutrition, scallops selenium, scallops protein hormones Vitamin B12 (~1.4 µg/100g, 60%+ RDA) · Selenium (~22 µg, ~40% RDA) · Magnesium · Phosphorus · Lean protein (~21 g) Anyone wanting lean protein with real micronutrients — especially those low on B12 or eating little "},{"name": "Parmesan & hard cheese", "slug": "parmesan-hard-cheese", "effect": "Moderation", "group": "Dairy", "kw": "parmesan hormones bone, hard cheese calcium k2, cheese protein testosterone Protein (~35 g/100g, very high) · Calcium (~1,100 mg, exceptional) · Vitamin K2 · Phosphorus · Vitamin B12 · Vitamin A · (also high in sodium and satu Women protecting bone through menopause, anyone build"},{"name": "Korean red ginseng", "slug": "korean-red-ginseng", "effect": "Moderation", "group": "Superfoods & other", "kw": "korean red ginseng testosterone, panax ginseng libido, ginseng erectile function Ginsenosides (the active adaptogenic compounds) · small amounts of vitamins and minerals as a whole root Men and women wanting a libido, energy and stress-resilience nudge; men with mild erectile con"},{"name": "Ghee & grass-fed butter", "slug": "ghee-grass-fed-butter", "effect": "Moderation", "group": "Healthy Fats", "kw": "ghee testosterone, grass fed butter hormones, dietary fat testosterone Saturated + monounsaturated fat (cholesterol is the raw material for testosterone) · Vitamins A, D, E and K2 (higher in grass-fed) · Butyrate · CLA (g Anyone eating a very low-fat diet — a pattern shown to low"},{"name": "Black seed", "slug": "black-seed", "effect": "Supports", "group": "Herbs & Spices", "kw": "black seed oil, nigella sativa, kalonji, thymoquinone, black cumin testosterone"},{"name": "Bone broth", "slug": "bone-broth", "effect": "Supports", "group": "Superfoods & other", "kw": "bone broth hormones, bone broth sleep, glycine sleep, collagen bone broth"},{"name": "Broccoli sprouts", "slug": "broccoli-sprouts", "effect": "Supports", "group": "Vegetables", "kw": "broccoli sprouts sulforaphane, sprouts estrogen, DIM broccoli, grow sprouts jar"},{"name": "Buckwheat", "slug": "buckwheat", "effect": "Supports", "group": "Grains & carbs", "kw": "buckwheat magnesium, buckwheat gluten free, kasha, soba noodles hormones"},{"name": "Carrots", "slug": "carrots", "effect": "Supports", "group": "Vegetables", "kw": "carrots estrogen, raw carrot salad, carrots hormones, beta carotene testosterone"},{"name": "Chamomile tea", "slug": "chamomile-tea", "effect": "Supports", "group": "Drinks", "kw": "chamomile tea sleep, apigenin, herbal tea hormones, chamomile anxiety"},{"name": "Fish roe", "slug": "fish-roe", "effect": "Supports", "group": "Seafood", "kw": "fish roe nutrition, cod roe, salmon roe choline, caviar health, herring roe"},{"name": "Herring", "slug": "herring", "effect": "Supports", "group": "Seafood", "kw": "herring testosterone, herring vitamin d, herring omega 3, kippers hormones"},{"name": "Olives", "slug": "olives", "effect": "Supports", "group": "Healthy Fats", "kw": "olives polyphenols, hydroxytyrosol, oleuropein, olives vs olive oil"},{"name": "Sea buckthorn", "slug": "sea-buckthorn", "effect": "Supports", "group": "Fruit", "kw": "sea buckthorn omega 7, palmitoleic acid, vaginal dryness natural, dry eye supplement, hippophae"},{"name": "Sourdough bread", "slug": "sourdough", "effect": "Supports", "group": "Grains & carbs", "kw": "sourdough hormones, sourdough phytic acid, sourdough blood sugar, best bread testosterone"},{"name": "Watercress", "slug": "watercress", "effect": "Supports", "group": "Vegetables", "kw": "watercress nutrient density, nitrate vegetables nitric oxide, cruciferous estrogen, watercress benefits"}];
-  var DATA_QUESTIONS = [{"name":"What are the benefits of collagen?","slug":"collagen-benefits","cat":"Women","kw":"collagen benefits skin joints bone peptides menopause hydrolysed elasticity protein What Are the Benefits of Collagen?"},{"name":"Does inositol help with PCOS?","slug":"does-inositol-help-pcos","cat":"Women","kw":"inositol PCOS myo-inositol insulin resistance ovulation cycle fertility D-chiro Does Inositol Help With PCOS? What Studies Show"},{"name":"What are the benefits of maca root?","slug":"maca-root-benefits","cat":"Both","kw":"maca root benefits libido energy menopause fertility Peruvian adaptogen mood What Are the Benefits of Maca Root?"},{"name":"Does magnesium help you sleep?","slug":"does-magnesium-help-sleep","cat":"Both","kw":"magnesium sleep glycinate citrate insomnia GABA deficiency relaxation evening Does Magnesium Help You Sleep? What Evidence Says"},{"name":"Should women take creatine?","slug":"should-women-take-creatine","cat":"Women","kw":"creatine for women monohydrate menopause muscle strength cognition safety bulky Should Women Take Creatine? What the Science Says"},{"name":"What are the side effects of ashwagandha?","slug":"ashwagandha-side-effects","cat":"Both","kw":"ashwagandha side effects safety thyroid liver pregnancy sedation KSM-66 drowsiness What Are the Side Effects of Ashwagandha?"},{"name":"What foods should you avoid during menopause?","slug":"foods-to-avoid-during-menopause","cat":"Women","kw":"foods to avoid menopause alcohol caffeine spicy sugar hot flushes triggers What Foods Should You Avoid During Menopause?"},{"name":"When should you start HRT?","slug":"when-to-start-hrt","cat":"Women","kw":"when to start HRT timing window of opportunity age perimenopause NICE When Should You Start HRT? Timing Explained"},{"name":"How can you increase low estrogen naturally?","slug":"how-to-increase-estrogen-naturally","cat":"Women","kw":"increase estrogen oestrogen naturally phytoestrogens soy flaxseed low estrogen menopause How to Increase Low Estrogen Naturally"},{"name":"How long do menopause symptoms last?","slug":"how-long-do-menopause-symptoms-last","cat":"Women","kw":"menopause symptoms duration how long perimenopause years hot flushes SWAN How Long Do Menopause Symptoms Last?"},{"name":"Why am I so tired? Menopause fatigue explained","slug":"menopause-fatigue","cat":"Women","kw":"menopause fatigue tiredness exhaustion sleep thyroid iron anaemia energy Why Am I So Tired? Menopause Fatigue Explained"},{"name":"What are the signs of a hormonal imbalance?","slug":"hormone-imbalance-symptoms","cat":"Women","kw":"hormonal imbalance symptoms hormone signs women perimenopause thyroid PCOS What Are the Signs of a Hormonal Imbalance?"},{"name":"What causes night sweats in menopause?","slug":"menopause-night-sweats","cat":"Women","kw":"menopause night sweats hot flushes vasomotor estrogen sleep thermostat hypothalamus What Causes Night Sweats in Menopause?"},{"name":"Does sugar lower testosterone?","slug":"does-sugar-lower-testosterone","cat":"Men","kw":"sugar testosterone insulin glucose refined carbs blood sugar diet Does Sugar Lower Testosterone? What Happens"},{"name":"Can low testosterone cause weight gain or belly fat?","slug":"low-testosterone-weight-gain","cat":"Men","kw":"low testosterone weight gain belly fat visceral insulin aromatase obesity Can Low Testosterone Cause Weight Gain or Belly Fat?"},{"name":"Does testosterone actually build muscle?","slug":"does-testosterone-build-muscle","cat":"Men","kw":"testosterone muscle growth hypertrophy protein synthesis training anabolic gains Does Testosterone Actually Build Muscle?"},{"name":"What are the side effects of TRT?","slug":"trt-side-effects","cat":"Men","kw":"TRT testosterone replacement therapy side effects haematocrit fertility acne breast What Are the Side Effects of TRT?"},{"name":"What are the symptoms of high testosterone?","slug":"high-testosterone-symptoms","cat":"Men","kw":"high testosterone symptoms excess androgens steroids haematocrit acne aggression What Are the Symptoms of High Testosterone?"},{"name":"How can men lower high estrogen?","slug":"how-to-lower-estrogen-in-men","cat":"Men","kw":"estrogen oestrogen aromatase men gynecomastia body fat alcohol lower How Can Men Lower High Estrogen? What Works"},{"name":"Does fenugreek boost testosterone?","slug":"does-fenugreek-boost-testosterone","cat":"Men","kw":"fenugreek testofen seed extract libido saponins herb free testosterone Does Fenugreek Boost Testosterone? What Trials Show"},{"name":"Can low testosterone cause erectile dysfunction?","slug":"low-testosterone-erectile-dysfunction","cat":"Men","kw":"erectile dysfunction ED libido blood flow vascular impotence sex drive Can Low Testosterone Cause Erectile Dysfunction?"},{"name":"Do women need testosterone too?","slug":"do-women-need-testosterone","cat":"Women","kw":"women testosterone female libido energy mood menopause low Do Women Need Testosterone Too?"},{"name":"What foods increase estrogen?","slug":"foods-that-increase-estrogen","cat":"Women","kw":"foods estrogen oestrogen phytoestrogens soy flaxseed lignans isoflavones legumes What Foods Increase Estrogen?"},{"name":"What are the symptoms of PCOS?","slug":"pcos-symptoms","cat":"Women","kw":"pcos polycystic ovary syndrome irregular periods acne hirsutism insulin resistance fertility What Are the Symptoms of PCOS?"},{"name":"What is DIM and does it help with estrogen?","slug":"what-is-dim-supplement","cat":"Women","kw":"dim diindolylmethane broccoli cruciferous estrogen oestrogen supplement What Is DIM and Does It Help With Estrogen?"},{"name":"Are bioidentical hormones safe?","slug":"are-bioidentical-hormones-safe","cat":"Women","kw":"bioidentical body identical hormones cbht compounded safe natural saliva Are Bioidentical Hormones Safe? The Key Distinction"},{"name":"At what age does menopause start?","slug":"what-age-does-menopause-start","cat":"Women","kw":"age menopause start 51 average early premature poi forties when At What Age Does Menopause Start?"},{"name":"What are the symptoms of low estrogen?","slug":"low-estrogen-symptoms","cat":"Women","kw":"low estrogen oestrogen symptoms signs deficiency dryness mood What Are the Symptoms of Low Estrogen?"},{"name":"What supplements help with menopause?","slug":"supplements-for-menopause","cat":"Women","kw":"menopause supplements vitamin d calcium magnesium omega 3 black cohosh red clover What Supplements Help With Menopause?"},{"name":"What are the side effects of HRT?","slug":"hrt-side-effects","cat":"Women","kw":"hrt side effects risks spotting bleeding breast tenderness nausea headaches transdermal What Are the Side Effects of HRT?"},{"name":"What are the benefits of HRT?","slug":"hrt-benefits","cat":"Women","kw":"hrt benefits hormone replacement therapy bones osteoporosis symptoms relief What Are the Benefits of HRT?"},{"name":"Why is my hair thinning in menopause?","slug":"menopause-hair-loss","cat":"Women","kw":"hair loss thinning menopause oestrogen androgens minoxidil iron thyroid Menopause Hair Loss: Why It Happens and What Helps"},{"name":"Why do you gain weight in menopause (and how to lose it)?","slug":"menopause-weight-gain","cat":"Women","kw":"menopause weight gain belly fat metabolism lose weight midlife protein Menopause Weight Gain: Why It Happens and How to Lose It"},{"name":"How can you balance your hormones naturally?","slug":"balance-hormones-naturally","cat":"Women","kw":"balance hormones naturally detox diet sleep stress insulin imbalance How to Balance Your Hormones Naturally"},{"name":"What are the symptoms of estrogen dominance?","slug":"estrogen-dominance-symptoms","cat":"Women","kw":"estrogen oestrogen dominance progesterone heavy periods pms bloating breast tenderness Symptoms of Estrogen Dominance: What to Know"},{"name":"Does HRT cause weight gain?","slug":"does-hrt-cause-weight-gain","cat":"Women","kw":"hrt weight gain bloating fluid retention metabolism belly Does HRT Cause Weight Gain? What the Evidence Says"},{"name":"What helps with hot flashes?","slug":"what-helps-with-hot-flashes","cat":"Women","kw":"hot flashes flushes night sweats triggers hrt cooling relief treatment What Helps With Hot Flashes? What Actually Works"},{"name":"What are the symptoms of menopause?","slug":"menopause-symptoms","cat":"Women","kw":"menopause symptoms hot flushes night sweats vaginal dryness mood oestrogen estrogen list What Are the Symptoms of Menopause?"},{"name":"What are the first signs of perimenopause?","slug":"first-signs-of-perimenopause","cat":"Women","kw":"perimenopause first signs early symptoms periods irregular forties beginning start What Are the First Signs of Perimenopause?"},{"name":"Do I have low testosterone? How to tell.","slug":"do-i-have-low-testosterone","cat":"Men","kw":"do i have low t am i low check quiz test symptoms how to tell diagnose Do I Have Low Testosterone? How to Tell"},{"name":"Do testosterone supplements actually work?","slug":"do-testosterone-supplements-work","cat":"Men","kw":"supplements pills capsules work evidence deficiency Do Testosterone Supplements Actually Work?"},{"name":"What foods increase testosterone?","slug":"foods-that-increase-testosterone","cat":"Men","kw":"food diet eggs oysters zinc vitamin d salmon nuts olive oil meat nutrition What Foods Increase Testosterone?"},{"name":"What's the best testosterone booster — and do they work?","slug":"best-testosterone-booster","cat":"Men","kw":"booster supplement pills tribulus fadogia work scam Best Testosterone Booster: Do They Actually Work?"},{"name":"How can you increase testosterone naturally?","slug":"increase-testosterone-naturally","cat":"Men","kw":"boost raise naturally lifestyle increase higher levels diet exercise How to Increase Testosterone Naturally"},{"name":"What are the signs and symptoms of low testosterone?","slug":"low-testosterone-symptoms","cat":"Men","kw":"low t symptoms signs erectile dysfunction morning erections belly fat motivation hypogonadism Signs and Symptoms of Low Testosterone"},{"name":"Am I in perimenopause? How to tell.","slug":"am-i-in-perimenopause","cat":"Women","kw":"am i in perimenopause how to tell check signs quiz starting Am I in Perimenopause? How to Tell"},{"name":"What are the signs of low progesterone?","slug":"signs-of-low-progesterone","cat":"Women","kw":"low progesterone signs symptoms sleep anxiety pms periods perimenopause gaba Signs of Low Progesterone: What to Look For"},{"name":"Can you get pregnant during perimenopause?","slug":"pregnant-during-perimenopause","cat":"Women","kw":"pregnant pregnancy perimenopause fertility conceive contraception ovulation Can You Get Pregnant During Perimenopause?"},{"name":"What's the best diet for menopause?","slug":"best-diet-for-menopause","cat":"Women","kw":"diet menopause mediterranean food nutrition protein eating weight What's the Best Diet for Menopause?"},{"name":"Does seed cycling actually balance hormones?","slug":"does-seed-cycling-work","cat":"Women","kw":"seed cycling flax pumpkin sesame sunflower hormones balance Does Seed Cycling Actually Balance Hormones?"},{"name":"How can you boost libido during menopause?","slug":"boost-libido-during-menopause","cat":"Women","kw":"libido sex drive desire menopause dryness vaginal oestrogen testosterone How to Boost Libido During Menopause"},{"name":"Does magnesium help with menopause?","slug":"magnesium-for-menopause","cat":"Women","kw":"magnesium glycinate citrate menopause sleep mood cramps supplement Does Magnesium Help With Menopause? What It Can Do"},{"name":"Why do I get brain fog in menopause?","slug":"menopause-brain-fog","cat":"Women","kw":"brain fog memory concentration forgetful menopause focus cognitive words Menopause Brain Fog: Why It Happens and What Helps"},{"name":"Are heart palpitations normal in perimenopause?","slug":"perimenopause-heart-palpitations","cat":"Women","kw":"heart palpitations flutter racing skipped beats perimenopause menopause ecg Are Heart Palpitations Normal in Perimenopause?"},{"name":"Does menopause cause joint pain?","slug":"menopause-joint-pain","cat":"Women","kw":"joint pain aches stiffness menopause arthralgia knees hands inflammation Does Menopause Cause Joint Pain? Why Your Joints Ache"},{"name":"Can perimenopause cause anxiety?","slug":"can-perimenopause-cause-anxiety","cat":"Women","kw":"anxiety panic perimenopause menopause mood worry nervous gaba progesterone Can Perimenopause Cause Anxiety? Why It Happens"},{"name":"What's the difference: perimenopause vs menopause?","slug":"perimenopause-vs-menopause","cat":"Women","kw":"perimenopause vs menopause difference postmenopause transition stages Perimenopause vs Menopause: What's the Difference?"},{"name":"Does masturbation lower testosterone?","slug":"does-masturbation-lower-testosterone","cat":"Men","kw":"masturbation nofap ejaculation abstinence semen retention porn sex Does Masturbation Lower Testosterone? The Honest Answer"},{"name":"What foods lower your testosterone?","slug":"foods-that-lower-testosterone","cat":"Men","kw":"foods lower processed sugar trans fat dairy mint alcohol diet What Foods Lower Your Testosterone? The Real Culprits"},{"name":"Can TRT make you infertile?","slug":"does-trt-cause-infertility","cat":"Men","kw":"trt infertility sperm fertility hcg clomiphene enclomiphene children sperm count Can TRT Make You Infertile? What to Know First"},{"name":"Does boron raise testosterone?","slug":"does-boron-raise-testosterone","cat":"Men","kw":"boron mineral trace shbg free testosterone supplement Does Boron Raise Testosterone? What the Studies Say"},{"name":"What blood test checks your testosterone?","slug":"testosterone-blood-test","cat":"Men","kw":"blood test panel lab total free shbg lh fsh oestradiol at-home kit check levels What Blood Test Checks Your Testosterone?"},{"name":"Does tongkat ali boost testosterone?","slug":"does-tongkat-ali-work","cat":"Men","kw":"tongkat ali eurycoma longjack longifolia herb shbg eurycomanone Does Tongkat Ali Boost Testosterone? The Evidence"},{"name":"Does ashwagandha raise testosterone?","slug":"does-ashwagandha-raise-testosterone","cat":"Men","kw":"ashwagandha ksm-66 sensoril adaptogen cortisol herb stress Does Ashwagandha Raise Testosterone? What Studies Show"},{"name":"What causes low testosterone?","slug":"what-causes-low-testosterone","cat":"Men","kw":"causes reasons low t hypogonadism diabetes thyroid sleep apnoea steroids obesity What Causes Low Testosterone? The Main Reasons"},{"name":"Does lifting weights increase testosterone?","slug":"does-lifting-increase-testosterone","cat":"Men","kw":"lifting weights resistance training gym exercise compound squats muscle workout Does Lifting Weights Increase Testosterone?"},{"name":"Does soy lower testosterone?","slug":"does-soy-lower-testosterone","cat":"Men","kw":"soy tofu edamame isoflavones estrogen myth plant Does Soy Lower Testosterone? Debunking the Myth"},{"name":"What does SHBG mean on a blood test?","slug":"what-is-shbg","cat":"Men","kw":"shbg sex hormone binding globulin high low binding protein thyroid insulin What Does SHBG Mean on a Blood Test?"},{"name":"What is free testosterone (and why it matters)?","slug":"what-is-free-testosterone","cat":"Men","kw":"free testosterone bioavailable shbg albumin bound unbound calculator What Is Free Testosterone (and Why It Matters)?"},{"name":"Does vitamin D raise testosterone?","slug":"does-vitamin-d-raise-testosterone","cat":"Men","kw":"vitamin d sunshine deficiency supplement winter d3 Does Vitamin D Raise Testosterone? What the Evidence Says"},{"name":"Can low testosterone cause hair loss?","slug":"low-testosterone-hair-loss","cat":"Men","kw":"hair loss balding receding hairline dht finasteride genetics beard Can Low Testosterone Cause Hair Loss? The Real Answer"},{"name":"Does alcohol lower testosterone?","slug":"does-alcohol-lower-testosterone","cat":"Men","kw":"alcohol beer wine drinking liver hops estrogen binge Does Alcohol Lower Testosterone? How Much Is Too Much"},{"name":"Can you raise testosterone after 50?","slug":"raise-testosterone-after-50","cat":"Men","kw":"after 50 over 50 older age 60 increase boost senior elderly andropause Can You Raise Testosterone After 50? Yes — Here's How"},{"name":"Is morning testosterone really higher than evening?","slug":"morning-vs-evening-testosterone","cat":"Men","kw":"morning evening diurnal rhythm timing test time 10am peak Is Morning Testosterone Higher Than Evening? Why"},{"name":"Does too much cardio lower testosterone?","slug":"does-cardio-lower-testosterone","cat":"Men","kw":"cardio running endurance marathon ultra exercise overtraining aerobic Does Too Much Cardio Lower Testosterone? The Real Answer"},{"name":"Does poor sleep lower testosterone?","slug":"does-sleep-affect-testosterone","cat":"Men","kw":"sleep deep sleep apnoea snoring insomnia rest hours night Does Poor Sleep Lower Testosterone? What the Research Shows"},{"name":"Does stress lower testosterone?","slug":"does-stress-lower-testosterone","cat":"Men","kw":"stress cortisol anxiety burnout overtraining adrenal Does Stress Lower Testosterone? How Cortisol Affects It"},{"name":"Is TRT safe long term?","slug":"is-trt-safe-long-term","cat":"Men","kw":"trt testosterone replacement therapy safe long term heart traverse haematocrit prostate side effects Is TRT Safe Long Term? What the Latest Evidence Says"},{"name":"Does creatine affect testosterone or hormones?","slug":"does-creatine-affect-testosterone","cat":"Men","kw":"creatine monohydrate dht hair loss hormones supplement gym Does Creatine Increase Testosterone? What the Research Shows"},{"name":"How long does it take to raise testosterone?","slug":"how-long-to-raise-testosterone","cat":"Men","kw":"how long time weeks fast quickly results timeline How Long to Raise Testosterone? (Realistic Timeline)"},{"name":"Does zinc actually raise testosterone?","slug":"does-zinc-raise-testosterone","cat":"Men","kw":"zinc mineral deficiency oysters supplement copper Does Zinc Increase Testosterone? What Evidence Says"},{"name":"Why do I wake up at 3am during perimenopause?","slug":"waking-up-3am-perimenopause","cat":"Women","kw":"3am waking up night sleep insomnia perimenopause progesterone cortisol night sweats early Why You Wake Up at 3am in Perimenopause (and What Helps)"},{"name":"What's a normal testosterone level by age?","slug":"normal-testosterone-levels-by-age","cat":"Men","kw":"normal levels range by age ng/dl nmol chart 300 average reference Normal Testosterone Levels by Age (What's Healthy)"}];
-  var DATA_SUPPS = [{"name":"Adaptogen Blends","slug":"adaptogen-blends","aud":"Women","tier":"unproven","kw":"adaptogens for women · adaptogen blend benefits · cortisol balance supplement · adrenal fatigue supplement · do adaptogens work Adaptogen Blends for Women: What Works, What's Overclaimed"},{"name":"Detox & Cleanse Products","slug":"detox-cleanse","aud":"Women","tier":"unproven","kw":"detox tea for women · do detox cleanses work · estrogen detox · slimming tea dangers · cleanse supplement Detox & Cleanse Products for Women: Why They Don't Work"},{"name":"'Hormone-Balancing' Blends","slug":"hormone-balancing-blends","aud":"Women","tier":"unproven","kw":"hormone balancing supplements · best supplements for hormone balance · menopause supplements · hormone balance pills · do hormone supplements work 'Hormone-Balancing' Blends for Women: Do They Work?"},{"name":"Broccoli Sprout Extract","slug":"broccoli-sprout","aud":"Women","tier":"unproven","kw":"broccoli sprout benefits · sulforaphane benefits · broccoli sprout estrogen · sulforaphane supplement Broccoli Sprout & Sulforaphane: Real Science, Oversold Pills"},{"name":"Apple Cider Vinegar","slug":"apple-cider-vinegar","aud":"Women","tier":"unproven","kw":"apple cider vinegar benefits · apple cider vinegar weight loss · acv blood sugar · apple cider vinegar pcos Apple Cider Vinegar: The One Real Benefit vs the Hype"},{"name":"Red Raspberry Leaf","slug":"red-raspberry-leaf","aud":"Women","tier":"unproven","kw":"red raspberry leaf tea benefits · raspberry leaf pregnancy · raspberry leaf labour · raspberry leaf period Red Raspberry Leaf Tea: Tradition vs the Evidence"},{"name":"Wild Yam","slug":"wild-yam","aud":"Women","tier":"unproven","kw":"wild yam benefits · wild yam progesterone · wild yam cream menopause · natural progesterone cream Wild Yam 'Natural Progesterone': The Myth and the Real Risk"},{"name":"Dong Quai","slug":"dong-quai","aud":"Women","tier":"unproven","kw":"dong quai benefits · dong quai menopause · dong quai pms · dong quai side effects · female ginseng Dong Quai for Women: Tradition vs Evidence & Safety"},{"name":"Collagen","slug":"collagen","aud":"Women","tier":"unproven","kw":"collagen benefits · collagen side effects · collagen skin · collagen menopause · does collagen balance hormones Collagen for Women: What It Helps (and What It Doesn't)"},{"name":"Maca","slug":"maca-women","aud":"Women","tier":"unproven","kw":"maca for women · maca root benefits · maca menopause · maca libido women · does maca balance hormones Maca for Women: Real Libido Benefit, Wrong Hormone Label"},{"name":"Evening Primrose Oil","slug":"evening-primrose-oil","aud":"Women","tier":"unproven","kw":"evening primrose oil benefits · evening primrose pms · evening primrose breast pain · epo menopause Evening Primrose Oil: Why the Evidence Disappoints"},{"name":"Sage","slug":"sage","aud":"Women","tier":"unproven","kw":"sage benefits · sage hot flashes · sage menopause · sage night sweats · sage tea menopause Sage for Hot Flushes: Evidence & the Thujone Catch"},{"name":"Black Cohosh","slug":"black-cohosh","aud":"Women","tier":"unproven","kw":"black cohosh benefits · black cohosh menopause · black cohosh hot flashes · black cohosh side effects Black Cohosh for Menopause: Evidence & Liver Safety"},{"name":"Probiotics (specific strains)","slug":"probiotics","aud":"Women","tier":"some","kw":"probiotics benefits for women · probiotics gut health · probiotics vaginal health · best probiotics women Probiotics for Women: Gut, Vaginal & Hormone Health"},{"name":"DIM (Diindolylmethane)","slug":"dim-women","aud":"Women","tier":"some","kw":"dim supplement · dim for women · dim estrogen dominance · dim hormonal acne · cruciferous vegetables estrogen · dim food sources DIM Supplement for Women: Estrogen, Acne & Honest Evidence"},{"name":"St John's Wort","slug":"st-johns-wort","aud":"Women","tier":"some","kw":"st johns wort benefits · st johns wort side effects · st johns wort birth control · st johns wort interactions St John's Wort: Mood Benefits & Dangerous Interactions"},{"name":"Vitamin E","slug":"vitamin-e","aud":"Women","tier":"some","kw":"vitamin e benefits · vitamin e hot flashes · vitamin e breast tenderness · vitamin e dosage · vitamin e rich foods · vitamin e food sources Vitamin E for Women: Hot Flushes & Breast Tenderness"},{"name":"Chromium","slug":"chromium","aud":"Women","tier":"some","kw":"chromium benefits · chromium blood sugar · chromium cravings · chromium picolinate pcos · chromium rich foods · chromium food sources Chromium for Blood Sugar & Cravings: Does It Work?"},{"name":"Selenium","slug":"selenium-women","aud":"Women","tier":"some","kw":"selenium benefits for women · selenium thyroid · selenium fertility · selenium dosage · brazil nuts selenium · selenium rich foods Selenium for Women: Thyroid, Fertility & the Safe Limit"},{"name":"Zinc","slug":"zinc-women","aud":"Women","tier":"some","kw":"zinc benefits for women · zinc acne · zinc hormonal acne · zinc for periods · zinc rich foods · foods high in zinc Zinc for Women: Skin, Cycles, Acne & Immunity"},{"name":"Rhodiola","slug":"rhodiola","aud":"Women","tier":"some","kw":"rhodiola benefits · rhodiola fatigue · rhodiola stress · rhodiola rosea dosage Rhodiola for Women: Fatigue, Stress & Focus"},{"name":"Ashwagandha (KSM-66)","slug":"ashwagandha-women","aud":"Women","tier":"some","kw":"ashwagandha benefits for women · ashwagandha cortisol · ashwagandha stress sleep · ashwagandha thyroid caution Ashwagandha Benefits for Women: Stress, Sleep & Cortisol"},{"name":"Vitex / Chasteberry","slug":"vitex","aud":"Women","tier":"some","kw":"vitex benefits · chasteberry pms · vitex agnus castus · vitex for irregular periods Vitex (Chasteberry) for PMS: Evidence, Dose & Cautions"},{"name":"Phytoestrogens (soy / red clover)","slug":"phytoestrogens","aud":"Women","tier":"some","kw":"phytoestrogens menopause · soy isoflavones hot flashes · red clover menopause · plant estrogens · foods that increase estrogen · phytoestrogen foods Phytoestrogens for Menopause: Soy, Red Clover & Hot Flushes"},{"name":"Spearmint (tea or extract)","slug":"spearmint","aud":"Women","tier":"some","kw":"spearmint tea pcos · spearmint tea testosterone · spearmint hirsutism · spearmint tea hormones Spearmint Tea for PCOS: A Gentle, Proven Anti-Androgen"},{"name":"CoQ10","slug":"coq10-women","aud":"Women","tier":"some","kw":"coq10 benefits for women · coq10 egg quality · coq10 fertility · ubiquinol · coq10 food sources CoQ10 for Women: Egg Quality, Fertility & Energy"},{"name":"Saffron","slug":"saffron","aud":"Women","tier":"some","kw":"saffron for pms · saffron benefits mood · saffron depression · saffron premenstrual Saffron for PMS & Mood: What the Trials Actually Show"},{"name":"NAC (N-acetylcysteine)","slug":"nac","aud":"Women","tier":"some","kw":"nac benefits · nac pcos · nac fertility · n-acetyl cysteine dosage NAC for Women: PCOS, Fertility & Antioxidant Support"},{"name":"Berberine","slug":"berberine","aud":"Women","tier":"some","kw":"berberine benefits · berberine pcos · berberine insulin resistance · berberine vs metformin Berberine for PCOS: Insulin, Androgens & Honest Evidence"},{"name":"Iron (only if deficient)","slug":"iron","aud":"Women","tier":"strong","kw":"iron deficiency symptoms women · iron supplement fatigue · ferritin test · iron for hair loss · iron rich foods · heme vs non-heme iron Iron for Women: Only Supplement If You're Deficient"},{"name":"Calcium + Vitamin B6","slug":"calcium-b6","aud":"Women","tier":"strong","kw":"calcium for women menopause · vitamin b6 pms · b6 dosage safe · calcium bone health women · calcium rich foods · non-dairy calcium sources Calcium + B6 for Women: Bone Health & PMS, Done Safely"},{"name":"Myo-Inositol","slug":"inositol","aud":"Women","tier":"strong","kw":"inositol pcos · myo-inositol benefits · inositol for fertility · inositol insulin resistance · inositol food sources · foods high in inositol Inositol for PCOS: Insulin, Ovulation & Cycle Regularity"},{"name":"Vitamin B12","slug":"vitamin-b12-women","aud":"Women","tier":"strong","kw":"vitamin b12 benefits · b12 deficiency women · b12 vegan · b12 energy · b12 food sources · vegan b12 pregnancy Vitamin B12 for Women: Energy, Fatigue & Vegan Diets"},{"name":"Creatine Monohydrate","slug":"creatine-women","aud":"Women","tier":"strong","kw":"creatine for women · creatine side effects women · creatine menopause · does creatine make women bulky · creatine food sources · is creatine vegetarian Creatine for Women: Strength, Bone, Brain Fog & Menopause"},{"name":"Magnesium (glycinate)","slug":"magnesium-women","aud":"Women","tier":"strong","kw":"magnesium for menopause · magnesium glycinate benefits · magnesium for sleep · magnesium pms · magnesium rich foods · magnesium food sources Magnesium for Menopause, Sleep & PMS: Dose & Form"},{"name":"Omega-3 (EPA/DHA)","slug":"omega-3-women","aud":"Women","tier":"strong","kw":"omega 3 for women · fish oil period pain · omega 3 mood · dha pregnancy benefits · omega 3 food sources · vegan omega 3 algae Omega-3 for Women: Period Pain, Mood & Pregnancy"},{"name":"Vitamin D3 + K2","slug":"vitamin-d3-k2-women","aud":"Women","tier":"strong","kw":"vitamin d and hormones · vitamin d for women · vitamin d3 k2 benefits · vitamin d deficiency mood · vitamin d food sources · vitamin k2 natto Vitamin D3 + K2 for Women: Bones, Mood & Hormones"},{"name":"Proprietary 'T-Booster' Blends","slug":"proprietary-blends","aud":"Men","tier":"unproven","kw":"proprietary blend testosterone booster · are test boosters scams · fairy dusting supplements · testosterone booster label Proprietary 'T-Booster' Blends: The Hidden-Dose Red Flag"},{"name":"Wild Oat Extract (Avena Sativa)","slug":"wild-oat","aud":"Men","tier":"unproven","kw":"avena sativa benefits · wild oat extract testosterone · wild oats libido · avena sativa shbg Wild Oat Extract (Avena Sativa): Folklore vs Evidence"},{"name":"Deer Antler Velvet","slug":"deer-antler","aud":"Men","tier":"unproven","kw":"deer antler velvet benefits · deer antler testosterone · deer antler igf-1 · does deer antler work Deer Antler Velvet: Real IGF-1 Biology, No Real Benefit"},{"name":"Pine Pollen","slug":"pine-pollen","aud":"Men","tier":"unproven","kw":"pine pollen benefits · pine pollen testosterone · pine pollen dosage · does pine pollen work Pine Pollen Testosterone: True Claim, Useless Dose"},{"name":"Chrysin","slug":"chrysin","aud":"Men","tier":"unproven","kw":"chrysin benefits · chrysin testosterone · chrysin estrogen blocker · chrysin aromatase Chrysin: The 'Estrogen Blocker' That Isn't Absorbed"},{"name":"L-Arginine","slug":"l-arginine","aud":"Men","tier":"unproven","kw":"l-arginine benefits · l-arginine vs citrulline · arginine nitric oxide · l-arginine testosterone L-Arginine vs L-Citrulline: Why Citrulline Wins"},{"name":"Ginseng (Panax)","slug":"ginseng","aud":"Men","tier":"unproven","kw":"panax ginseng benefits · ginseng testosterone · ginseng erectile function · ginseng side effects Panax Ginseng: Energy & Erections, But Not Testosterone"},{"name":"Nettle Root","slug":"nettle-root","aud":"Men","tier":"unproven","kw":"nettle root benefits · nettle root testosterone · nettle root shbg · stinging nettle Nettle Root & SHBG: A Clever Idea Short on Human Proof"},{"name":"Beta-Sitosterol","slug":"beta-sitosterol","aud":"Men","tier":"unproven","kw":"beta-sitosterol benefits · beta-sitosterol testosterone · beta-sitosterol prostate · beta sitosterol cholesterol Beta-Sitosterol: Prostate & Cholesterol, Not Testosterone"},{"name":"Saw Palmetto","slug":"saw-palmetto","aud":"Men","tier":"unproven","kw":"saw palmetto benefits · saw palmetto testosterone · saw palmetto prostate · saw palmetto side effects Saw Palmetto: Prostate Herb, Not a Testosterone Booster"},{"name":"Horny Goat Weed (Epimedium)","slug":"horny-goat-weed","aud":"Men","tier":"unproven","kw":"horny goat weed benefits · epimedium testosterone · icariin · horny goat weed side effects Horny Goat Weed: Why the Viagra-Like Mechanism Fails"},{"name":"Resveratrol","slug":"resveratrol","aud":"Men","tier":"unproven","kw":"resveratrol benefits · resveratrol testosterone · resveratrol anti-aging · resveratrol red wine Resveratrol: The Red-Wine Longevity Myth vs the Evidence"},{"name":"Forskolin","slug":"forskolin","aud":"Men","tier":"unproven","kw":"forskolin benefits · forskolin testosterone · coleus forskohlii · forskolin side effects Forskolin & Testosterone: One Study, A Lot of Hype"},{"name":"Calcium-D-Glucarate","slug":"calcium-d-glucarate","aud":"Men","tier":"unproven","kw":"calcium d-glucarate benefits · calcium d glucarate estrogen · calcium d-glucarate detox · dim alternative Calcium-D-Glucarate: Real Mechanism, Thin Human Proof"},{"name":"D-Aspartic Acid (DAA)","slug":"daa","aud":"Men","tier":"unproven","kw":"does d-aspartic acid work · daa testosterone · d-aspartic acid benefits · daa side effects Does D-Aspartic Acid (DAA) Really Raise Testosterone?"},{"name":"ZMA","slug":"zma","aud":"Men","tier":"unproven","kw":"does zma work · zma benefits · zma testosterone · zma sleep · zinc magnesium b6 Does ZMA Work? Testosterone, Sleep & the Deficiency Catch"},{"name":"Yohimbine","slug":"yohimbine","aud":"Men","tier":"unproven","kw":"yohimbine side effects · yohimbine dangers · yohimbe blood pressure · yohimbine erectile dysfunction Yohimbine: Real Effects, Real Risks & Bad Labelling"},{"name":"Pregnenolone","slug":"pregnenolone","aud":"Men","tier":"unproven","kw":"pregnenolone benefits · pregnenolone testosterone · pregnenolone side effects · mother hormone Pregnenolone: Does the 'Mother Hormone' Raise Testosterone?"},{"name":"DHEA","slug":"dhea","aud":"Men","tier":"unproven","kw":"dhea benefits · dhea side effects · dhea testosterone · dhea supplement risks DHEA: The Hormone Sold as a Supplement — Risks & Facts"},{"name":"Ecdysterone","slug":"ecdysterone","aud":"Men","tier":"unproven","kw":"does ecdysterone work · ecdysterone benefits · ecdysterone side effects · ecdysteroids Ecdysterone: Does the 'Russian Secret' Actually Work?"},{"name":"Turkesterone","slug":"turkesterone","aud":"Men","tier":"unproven","kw":"does turkesterone work · turkesterone side effects · turkesterone benefits · ecdysteroid Does Turkesterone Work? The Hype vs The Human Trials"},{"name":"Fadogia Agrestis","slug":"fadogia","aud":"Men","tier":"unproven","kw":"fadogia agrestis side effects · fadogia agrestis benefits · fadogia testosterone · is fadogia safe Fadogia Agrestis: The Viral T-Booster With No Human Data"},{"name":"Tribulus Terrestris","slug":"tribulus","aud":"Men","tier":"unproven","kw":"does tribulus increase testosterone · tribulus terrestris benefits · tribulus testosterone · is tribulus a scam Does Tribulus Terrestris Actually Raise Testosterone?"},{"name":"DIM (Diindolylmethane)","slug":"dim","aud":"Men","tier":"some","kw":"dim supplement · dim benefits men · how to lower estrogen in men · diindolylmethane · cruciferous vegetables estrogen · dim food sources DIM Supplement: Does It Lower Estrogen in Men?"},{"name":"Supporting micronutrients (A · C · E · copper · iodine)","slug":"micronutrients","aud":"Men","tier":"some","kw":"vitamins for testosterone · copper zinc ratio · iodine thyroid · vitamin a testosterone · multivitamin men · best multivitamin testosterone Vitamins A, C, E, Copper & Iodine for Men's Hormones"},{"name":"Mucuna Pruriens","slug":"mucuna-pruriens","aud":"Men","tier":"some","kw":"mucuna pruriens benefits · mucuna l-dopa · mucuna testosterone · mucuna fertility Mucuna Pruriens Benefits: Dopamine, Libido & Fertility"},{"name":"Cistanche","slug":"cistanche","aud":"Men","tier":"some","kw":"cistanche benefits · cistanche tubulosa · cistanche testosterone · cistanche libido Cistanche Benefits: Libido, Energy & the Evidence"},{"name":"Maca","slug":"maca","aud":"Men","tier":"some","kw":"maca root benefits · does maca increase testosterone · maca libido · maca dosage Maca Root Benefits: Libido, Energy — but Not Testosterone"},{"name":"Pomegranate / Beetroot","slug":"pomegranate","aud":"Men","tier":"some","kw":"pomegranate benefits testosterone · beetroot nitric oxide · beetroot benefits · pomegranate erectile · nitrate rich foods · foods for blood flow Pomegranate & Beetroot: Nitric Oxide, Blood Flow & T"},{"name":"Mushroom Complex (Cordyceps)","slug":"cordyceps","aud":"Men","tier":"some","kw":"cordyceps benefits · mushroom complex · lion's mane benefits · reishi · cordyceps testosterone Cordyceps & Mushroom Complex Benefits for Men"},{"name":"Taurine","slug":"taurine","aud":"Men","tier":"some","kw":"taurine benefits · taurine sleep · taurine dosage · taurine testosterone · taurine food sources · vegan taurine Taurine Benefits: Sleep, Recovery & Testes Protection"},{"name":"CoQ10","slug":"coq10","aud":"Men","tier":"some","kw":"coq10 benefits · coq10 sperm · coq10 fertility · ubiquinol · coq10 dosage · coq10 food sources CoQ10 Benefits: Sperm Quality, Energy & Statins"},{"name":"Black Seed Oil","slug":"black-seed-oil","aud":"Men","tier":"some","kw":"black seed oil benefits · black seed oil testosterone · nigella sativa · thymoquinone Black Seed Oil Benefits: Testosterone & Inflammation"},{"name":"Selenium","slug":"selenium","aud":"Men","tier":"some","kw":"selenium benefits · selenium testosterone · selenium fertility · selenium dosage · brazil nuts selenium · selenium rich foods Selenium Benefits: Sperm, Thyroid & Testosterone"},{"name":"Shilajit","slug":"shilajit","aud":"Men","tier":"some","kw":"shilajit benefits · shilajit testosterone · purified shilajit · shilajit dosage Shilajit Benefits: Testosterone, Sperm & the Real Evidence"},{"name":"Vitamin B12","slug":"vitamin-b12","aud":"Men","tier":"strong","kw":"vitamin b12 benefits · b12 energy · b12 deficiency fatigue · methylcobalamin · b12 food sources · vegan b12 deficiency Vitamin B12 Benefits: Energy, Fatigue & Low Testosterone"},{"name":"L-Citrulline","slug":"l-citrulline","aud":"Men","tier":"strong","kw":"l-citrulline benefits · citrulline nitric oxide · citrulline dosage · citrulline erectile function L-Citrulline Benefits: Nitric Oxide, Blood Flow & Erections"},{"name":"Omega-3 (EPA/DHA)","slug":"omega-3","aud":"Men","tier":"strong","kw":"omega 3 testosterone · fish oil benefits · omega 3 dosage · epa dha benefits · omega 3 food sources · vegan omega 3 algae Omega-3 & Testosterone: Fish Oil Benefits, Dose & Quality"},{"name":"Fenugreek","slug":"fenugreek","aud":"Men","tier":"strong","kw":"fenugreek testosterone · fenugreek benefits · fenugreek dosage · fenugreek libido Fenugreek & Testosterone: Benefits, Dose, Side Effects"},{"name":"Tongkat Ali","slug":"tongkat-ali","aud":"Men","tier":"strong","kw":"tongkat ali testosterone · tongkat ali benefits · tongkat ali dosage · eurycoma longifolia Tongkat Ali & Testosterone: Benefits, Dose, Side Effects"},{"name":"Boron","slug":"boron","aud":"Men","tier":"strong","kw":"boron testosterone · boron benefits · boron dosage · does boron raise testosterone · boron rich foods · boron food sources Boron & Testosterone: How a Trace Mineral Frees It Up"},{"name":"Creatine Monohydrate","slug":"creatine","aud":"Men","tier":"strong","kw":"does creatine affect testosterone · creatine benefits · creatine side effects · creatine monohydrate dosage · creatine food sources · is creatine vegetarian Does Creatine Affect Testosterone? Benefits & Side Effects"},{"name":"Ashwagandha (KSM-66)","slug":"ashwagandha","aud":"Men","tier":"strong","kw":"does ashwagandha increase testosterone · ashwagandha benefits · ashwagandha side effects · ashwagandha dosage · ksm-66 Does Ashwagandha Increase Testosterone? Benefits & Dose"},{"name":"Magnesium (glycinate)","slug":"magnesium","aud":"Men","tier":"strong","kw":"magnesium glycinate benefits · magnesium for sleep · magnesium testosterone · magnesium dosage · magnesium rich foods · magnesium food sources Magnesium Glycinate Benefits: Testosterone, Sleep & Dose"},{"name":"Zinc","slug":"zinc","aud":"Men","tier":"strong","kw":"does zinc increase testosterone · zinc testosterone · zinc dosage men · best form of zinc · zinc rich foods · foods high in zinc Does Zinc Increase Testosterone? Dose, Forms & Risks"},{"name":"Vitamin D3 + K2","slug":"vitamin-d3-k2","aud":"Men","tier":"strong","kw":"does vitamin d increase testosterone · vitamin d testosterone · vitamin d3 k2 benefits · vitamin d dosage for men · vitamin d food sources · vitamin k2 natto Does Vitamin D Increase Testosterone? Dose & Benefits"}];
-  var DATA_MEN_ART = [{"slug":"wake-up-tired-after-8-hours","title":"Why You Wake Up Tired After 8 Hours of Sleep","kw":"sleep tired fatigue energy rest"},{"slug":"doctor-said-normal-but-feel-tired","title":"Doctor Said Normal But I Still Feel Tired","kw":"energy fatigue tired mood blood test"},{"slug":"cortisol-spiking-before-lunch","title":"Why Your Cortisol Spikes Before Lunch","kw":"energy mood cortisol stress fatigue"},{"slug":"breakfast-mistakes-testosterone","title":"The 3 Breakfast Mistakes Killing Your Testosterone","kw":"energy nutrition food cortisol"},{"slug":"sleep-90-minute-rule","title":"The 90-Minute Rule: Sleep Timing and Testosterone","kw":"sleep rest night energy"},{"slug":"libido-after-40-reset-plan","title":"Why Your Libido Tanked After 40 (4-Week Reset)","kw":"libido sex drive erection desire reset"},{"slug":"morning-erections-and-testosterone","title":"What Your Morning Erection Tells You About Your T","kw":"libido erection sex morning"},{"slug":"does-masturbation-lower-testosterone","title":"Does Masturbation Lower Testosterone?","kw":"libido sex masturbation drive"},{"slug":"stubborn-belly-fat-men","title":"Why Your Belly Fat Won't Budge","kw":"weight fat belly visceral lose"},{"slug":"hidden-reason-last-10-pounds","title":"The Hidden Reason You Can't Lose the Last 10 Pounds","kw":"weight fat lose metabolism"},{"slug":"cardio-tanking-testosterone","title":"Why More Cardio Is Tanking Your Testosterone","kw":"weight strength training cardio exercise muscle"},{"slug":"testosterone-muscle-growth-science","title":"What Testosterone Actually Does for Muscle Growth","kw":"strength muscle training gym gains protein"},{"slug":"how-much-muscle-naturally","title":"How Much Muscle Can You Build Naturally?","kw":"strength muscle training natural gym"},{"slug":"bloodwork-for-lifters","title":"The Bloodwork Every Serious Lifter Should Get","kw":"strength optimise blood test training muscle"},{"slug":"how-to-read-blood-test-results","title":"How to Read Your Blood Test Results","kw":"optimise testing blood test hormone"},{"slug":"normal-blood-test-low-testosterone","title":"When 'Normal' Blood Test Means Low Testosterone","kw":"optimise testing blood test low testosterone shbg"},{"slug":"low-testosterone-red-flags","title":"Red Flags: When Low T Needs Urgent Help","kw":"optimise low testosterone symptoms health"},{"slug":"signs-of-low-testosterone-men-ignore","title":"7 Warning Signs of Low Testosterone Most Men Ignore","kw":"optimise energy mood libido low testosterone symptoms"},{"slug":"am-i-in-andropause-stages","title":"Am I in Andropause? The 5 Hidden Stages","kw":"optimise energy andropause age stages"},{"slug":"5-supplements-to-start-with","title":"5 Supplements Every Man Should Start With","kw":"optimise supplement stack"},{"slug":"supplement-layering-strategy","title":"How to Layer Supplements for Maximum Effect","kw":"optimise supplement stack timing"},{"slug":"supplements-wasting-money","title":"3 Supplements Most Men Are Wasting Money On","kw":"optimise supplement waste"},{"slug":"do-testosterone-boosters-work","title":"Do Testosterone Boosters Actually Work?","kw":"optimise libido supplement booster"},{"slug":"foods-crushing-testosterone","title":"5 Foods Silently Crushing Your Testosterone","kw":"weight optimise food nutrition diet"},{"slug":"testosterone-foods","title":"Foods That Boost Testosterone Naturally","kw":"optimise energy food nutrition diet"},{"slug":"alcohol-and-testosterone-truth","title":"The Alcohol and Testosterone Truth","kw":"optimise sleep alcohol drink"},{"slug":"gut-health-and-testosterone","title":"Gut Health and Testosterone: The Forgotten Connection","kw":"optimise energy weight gut digestion"},{"slug":"30-day-testosterone-reset-timeline","title":"The 30-Day Testosterone Reset Timeline","kw":"optimise reset energy plan"},{"slug":"sunlight-and-testosterone","title":"Sunlight and Testosterone: The Free Tool","kw":"optimise energy mood vitamin d sunlight"},{"slug":"trt-or-natural-testosterone","title":"TRT vs Natural Testosterone: The Honest Comparison","kw":"optimise trt natural"},{"slug":"trt-vs-steroids","title":"TRT vs Steroids","kw":"steroids trt","exclude":true},{"slug":"anabolic-steroid-side-effects","title":"Anabolic Steroid Side Effects","kw":"steroids","exclude":true},{"slug":"gynecomastia-bodybuilders-gyno","title":"Gynecomastia (Gyno)","kw":"steroids gyno","exclude":true},{"slug":"enclomiphene-clomid-serms-explained","title":"Enclomiphene, Clomid and SERMs","kw":"serms steroids","exclude":true},{"slug":"steroids-and-heart-health","title":"Steroids and Your Heart","kw":"steroids heart","exclude":true},{"slug":"testosterone-recovery-after-steroids","title":"Testosterone Recovery After Steroids","kw":"steroids recovery","exclude":true},{"slug":"growth-hormone-insulin-bodybuilding","title":"Growth Hormone, Insulin and Bodybuilding","kw":"steroids hgh","exclude":true},{"slug":"sarms-science-and-risks","title":"SARMs: Science and Risks","kw":"sarms steroids","exclude":true},{"slug":"testosterone-in-animals","title":"Which Animals Have the Most Testosterone?","kw":"curiosity animals","exclude":true},{"slug": "libido", "title": "Low Libido in Men: Causes, Evidence and What Actually Helps", "kw": "libido sex drive desire erection erectile morning low libido causes what helps testosterone dopamine"},{"slug": "medications-that-lower-libido", "title": "Medications That Lower Libido: The Evidence, Drug by Drug", "kw": "medications libido SSRIs antidepressants blood pressure finasteride sex drive side effects"},{"slug": "mens-articles/haemochromatosis-and-testosterone", "title": "Haemochromatosis: The Iron Overload That Lowers Testosterone", "kw": "Iron overload damages the pituitary and lowers testosterone. The knuckle pain that gives it away, the two tests to ask for, and why treatment is simply giving blood."},{"slug": "mens-articles/androgen-deprivation-therapy", "title": "Androgen Deprivation Therapy: What Happens Without Testosterone", "kw": "Androgen deprivation therapy lowers testosterone to near zero. What that does to bone, muscle and mood, what proves about testosterone, and what genuinely helps."},{"slug": "mens-articles/klinefelter-syndrome", "title": "Klinefelter Syndrome: The Cause Most Men Never Learn They Have", "kw": "Klinefelter syndrome affects 1 in 500 men and up to 75% are never diagnosed. The blood pattern that identifies it, and why early diagnosis protects fertility."},{"slug": "mens-articles/fatty-liver-and-testosterone", "title": "Fatty Liver and Testosterone: The Loop Nobody Explains", "kw": "Low testosterone and fatty liver feed each other. Why SHBG made in the liver changes your blood test, and the FIB-4 score to ask for."},{"slug": "mens-articles/testosterone-and-immunity", "title": "Testosterone and Your Immune System: Why Men Get Sicker", "kw": "Does testosterone weaken your immune system? Why men get sicker than women, what the vaccination studies found, and the COVID finding that reversed the story."},{"slug": "mens-articles/varicocele-and-testosterone", "title": "Varicocele: The Most Common Fixable Cause of Low Testosterone", "kw": "Varicocele affects 15% of men and can lower testosterone. What the repair evidence shows, who benefits most, and why it is worth checking before starting TRT."},{"slug": "mens-articles/prolactin-and-testosterone", "title": "Prolactin: The Test That Changes the Diagnosis", "kw": "Prolactin is the test most often missed in low testosterone workups. Why it matters, what raises it, the two lab traps, and why treatment is a tablet."},{"slug": "mens-articles/online-trt-clinics", "title": "Online TRT Clinics: How to Tell a Good One From a Bad One", "kw": "Only 12% of testosterone prescriptions follow diagnostic guidelines. The tests a good online TRT clinic runs, the warning signs, and what to ask before paying."},{"slug": "mens-articles/vasectomy-and-testosterone", "title": "Does a Vasectomy Lower Testosterone? The Evidence, Honestly", "kw": "Does a vasectomy lower testosterone? No, and the mechanism explains why. The prostate cancer evidence, the real pain risk, and the one question to ask first."},{"slug": "mens-articles/testosterone-and-cognition", "title": "Testosterone and Your Brain: What the Cognition Trials Found", "kw": "Does testosterone improve memory and focus? Two large trials found no cognitive benefit. Why men feel sharper anyway, and what brain fog usually turns out to be."},{"slug": "mens-articles/testosterone-and-risk-taking", "title": "Does Testosterone Make Men Take Risks? What 52 Studies Found", "kw": "Does testosterone make men take risks? A 2026 meta-analysis of 52 studies found no reliable link. Why the myth persists, and what testosterone genuinely affects."},{"slug": "mens-articles/generational-testosterone-decline", "title": "Why Testosterone Is Falling Across Generations", "kw": "Testosterone is falling across generations — confirmed in over a million men. Why BMI does not explain it, what the LH finding reveals, and what it means for you."},{"slug": "mens-articles/peptides-explained", "title": "Peptides: BPC-157, TB-500 and What the Evidence Actually Shows", "kw": "BPC-157, TB-500, ipamorelin: what the evidence actually shows, what the 2026 FDA changes really mean, and why coming off a restricted list is not approval."},{"slug": "mens-articles/testosterone-and-bone-health", "title": "Testosterone and Bone Health in Men: Why Density Is Not the Same as Strength", "kw": "Does testosterone protect men's bones? Why it raises bone density but did not reduce fractures, the role of oestradiol, and when to ask for a scan."},{"slug": "mens-articles/testosterone-and-diabetes", "title": "Testosterone and Type 2 Diabetes: What the Trials Actually Found", "kw": "Low testosterone and type 2 diabetes feed each other. What T4DM and TRAVERSE found, why they disagreed, and what the 2026 guidance now recommends."},{"slug": "mens-articles/glp1-and-testosterone", "title": "GLP-1 Medications and Testosterone in Men: The Trade Nobody Explains", "kw": "Do Ozempic and Mounjaro raise testosterone? The evidence on weight loss, hormones and muscle loss in men, and the two things that protect what you build."},{"slug": "mens-articles/sleep-apnoea-and-testosterone", "title": "Sleep Apnoea and Testosterone: Why Treating One Does Not Fix the Other", "kw": "Sleep apnoea and low testosterone go together, but treating one does not fix the other. What two meta-analyses found about CPAP, and why TRT can worsen apnoea."},{"slug": "mens-articles/testosterone-and-depression", "title": "Low Testosterone and Depression: Which One Are You Dealing With?", "kw": "Does low testosterone cause depression? Why the symptoms overlap, what the TRAVERSE trial found about mood, and how to work out which one you are dealing with."},{"slug": "mens-articles/trt-and-heart-health", "title": "Is TRT Safe for Your Heart? What the Largest Trial Actually Found", "kw": "Is TRT safe for your heart? What the TRAVERSE trial found in 5,246 men, why the FDA warning was removed, and the three risks that did increase."},{"slug": "mens-articles/testosterone-and-prostate-cancer", "title": "Does Testosterone Cause Prostate Cancer? What the Evidence Now Shows", "kw": "Does testosterone cause prostate cancer? Where the belief came from, what the saturation model explains, and what the TRAVERSE trial found in 5,246 men."},{"slug": "mens-articles/high-testosterone-symptoms-men", "title": "High Testosterone Symptoms in Men, and When It's a Problem", "kw": "High testosterone symptoms in men, what actually causes a raised reading, and when it signals a problem worth investigating rather than celebrating."},{"slug": "mens-articles/what-causes-low-testosterone", "title": "What Causes Low Testosterone? The Full List, Most Common First", "kw": "Low testosterone is a symptom, not a diagnosis. The common causes, the ones that get missed, and the rare ones worth excluding before anything else."},{"slug": "mens-articles/does-lifting-increase-testosterone", "title": "Does Lifting Weights Increase Testosterone? What the Research Actually Shows", "kw": "Lifting produces a real testosterone spike that does not build muscle or raise your baseline. What training genuinely does to your hormones, and how."},{"slug": "mens-articles/testosterone-and-hair-loss", "title": "Testosterone and Hair Loss: What's Actually Behind It", "kw": "Testosterone does not cause baldness. Inherited DHT sensitivity does. What that means for TRT, why blood tests will not answer it, and what genuinely works."},{"slug": "mens-articles/lower-oestrogen-in-men", "title": "How to Lower Oestrogen in Men: What Works, and What's Just Marketing", "kw": "High oestrogen in men is real, and most of what is sold for it is not. What genuinely raises it, what lowers it, and why crushing it to zero backfires."},{"slug": "mens-articles/trt-and-fertility", "title": "Will TRT Make You Infertile? What to Know Before You Start", "kw": "TRT suppresses sperm production in most men, usually reversibly. How complete it is, how long recovery takes, and the alternatives that preserve fertility."},{"slug": "mens-articles/trt-side-effects", "title": "TRT Side Effects: What's Normal, What's Fixable, What Needs Checking", "kw": "Most TRT side effects are dose-related and fixable. Which ones settle, which need the dose or route changed, and which need seeing about promptly."},{"slug": "mens-articles/trt-before-and-after", "title": "TRT Before and After: What Actually Changes, and When", "kw": "What TRT actually changes and when, week by week. Why before and after photos mislead, what the research shows, and how to judge whether it is working."},{"slug": "hormone-disruptors/flame-retardants", "title": "Flame Retardants: a hormone disruptor explained", "kw": "disruptor chemicals everyday exposure Flame retardants from furniture and electronics collect in household dust. Why they matter for hormones, and how airing and dusting lowers exposure.", "disr": true},{"slug": "hormone-disruptors/uv-filters", "title": "UV Filters: a hormone disruptor explained", "kw": "disruptor chemicals everyday exposure Some chemical UV filters show hormone activity in studies. How to keep protecting your skin while lowering exposure, using mineral sunscreen.", "disr": true},{"slug": "hormone-disruptors/triclosan", "title": "Triclosan: a hormone disruptor explained", "kw": "disruptor chemicals everyday exposure Triclosan is an antibacterial agent with thyroid-related concerns and little everyday benefit over plain soap. Where it appears and the simple swap.", "disr": true},{"slug": "hormone-disruptors/parabens", "title": "Parabens: a hormone disruptor explained", "kw": "disruptor chemicals everyday exposure Parabens are preservatives in cosmetics with weak oestrogen-like activity. What the evidence really shows, and easy swaps if you want to reduce them.", "disr": true},{"slug": "hormone-disruptors/pfas", "title": "PFAS: a hormone disruptor explained", "kw": "disruptor chemicals everyday exposure PFAS are long-lasting non-stick and water-resistant chemicals linked to thyroid and other effects. Where they hide in the kitchen and home, and how to cut exposure.", "disr": true},{"slug": "hormone-disruptors/bpa", "title": "BPA and Bisphenols: a hormone disruptor explained", "kw": "disruptor chemicals everyday exposure BPA and related bisphenols line food cans and hard plastics and behave like a weak oestrogen. Where they hide, what the evidence shows, and how to cut exposure.", "disr": true},{"slug": "hormone-disruptors/phthalates", "title": "Phthalates: a hormone disruptor explained", "kw": "disruptor chemicals everyday exposure Phthalates are in soft plastics, scented products and food packaging. What the evidence says, and simple swaps to lower exposure.", "disr": true}];
-  var DATA_WOMEN_ART = [{"name":"Navigating Menopause at Work: A Practical Survival Guide","slug":"menopause-at-work","type":"Tip","kw":"Hot flushes in meetings, brain fog at your desk, broken sleep behind it all — practical, realistic ways to manage menopause symptoms at work, and how to ask for support."},{"name":"Do Collagen Supplements Actually Work?","slug":"collagen-supplements-evidence","type":"Research","kw":"Collagen powders promise younger skin, stronger joints and better bones. What does the evidence really show for women — and is it worth the money?"},{"name":"When Hard Training Stops Your Periods: Hypothalamic Amenorrhea","slug":"hypothalamic-amenorrhea-training","type":"Article","kw":"Lost your period from intense training or under-eating? It's often hypothalamic amenorrhea — a sign your body is conserving energy. Why it matters and how to recover."},{"name":"Trying to Conceive Over 35: The Hormones That Matter Most","slug":"trying-to-conceive-over-35","type":"Article","kw":"Trying for a baby after 35? Understand the key fertility hormones, what changes with age, and when to seek help — without the panic of the \"geriatric pregnancy\" label."},{"name":"Hormonal vs Non-Hormonal Contraception: A Plain Guide","slug":"hormonal-vs-nonhormonal-contraception","type":"Article","kw":"Confused by your contraception options? A clear, judgement-free guide to hormonal and non-hormonal methods, how they affect your body, and what to weigh up."},{"name":"Hormone-Disrupting Chemicals: What's Worth Worrying About (and What Isn't)","slug":"endocrine-disruptors-what-to-know","type":"Research","kw":"\"Endocrine disruptors\" in plastics and products sound scary. A calm, evidence-based look at what the science supports — and simple, no-panic steps that help."},{"name":"Does Soy Mess With Your Hormones? The Phytoestrogen Truth","slug":"soy-phytoestrogens-truth","type":"Fact","kw":"Is soy bad for your hormones? The science on phytoestrogens is reassuring — and quite different from the internet panic. Here's what's true."},{"name":"Menopause and Depression: When Low Mood Is Hormonal","slug":"menopause-depression","type":"Article","kw":"The menopause transition raises the risk of depression, even in women with no prior history. How to tell hormonal low mood from clinical depression — and where to get help."},{"name":"Perimenopause and ADHD: Why So Many Women Are Diagnosed Now","slug":"perimenopause-adhd-women","type":"Article","kw":"Many women are recognising ADHD — or struggling far more with it — during perimenopause. The oestrogen-dopamine link explains why, and what can help."},{"name":"Adult Hormonal Acne: Why It Shows Up (Sometimes for the First Time)","slug":"adult-hormonal-acne","type":"Article","kw":"Breaking out along your jaw and chin in your 30s, 40s, or perimenopause? Adult hormonal acne is real. Why it happens — and what clears it."},{"name":"Breast Tenderness and Your Hormones: What's Normal, What's Not","slug":"breast-tenderness-hormones","type":"Article","kw":"Sore, tender, or lumpy-feeling breasts that change with your cycle are usually hormonal. What causes it, how to ease it, and the changes that need a doctor."},{"name":"The Bladder Changes No One Warns You About at Menopause","slug":"bladder-changes-menopause","type":"Article","kw":"Needing the loo more often, urgency, leaks, or repeat UTIs after menopause? It's hormonal, common, and treatable. What's happening down there — and what helps."},{"name":"Itchy Skin and \"Crawling\" Sensations at Menopause","slug":"itchy-skin-formication-menopause","type":"Article","kw":"Itchy skin — or the unsettling feeling of insects crawling on you (formication) — can be a real menopause symptom. Why oestrogen is behind it, and how to get relief."},{"name":"Frozen Shoulder: The Menopause Link Almost Nobody Mentions","slug":"frozen-shoulder-menopause","type":"Article","kw":"Frozen shoulder is strikingly common in women around menopause — and the oestrogen link is rarely explained. Why it happens, and what helps it heal."},{"name":"Heart Palpitations in Perimenopause: Usually Hormones, Sometimes Not","slug":"heart-palpitations-perimenopause","type":"Article","kw":"That sudden pounding or fluttering heart in your 40s is often hormonal — but here's how to tell normal perimenopausal palpitations from the signs that need a doctor."},{"name":"Caffeine and Your Hormones: Friend, Foe, or Just Complicated?","slug":"caffeine-and-womens-hormones","type":"Article","kw":"Is your daily coffee helping or hurting your hormones? How caffeine affects cortisol, sleep, anxiety and PMS in women — and how to find your sweet spot."},{"name":"Your Gut and Your Hormones: Meet the Estrobolome","slug":"gut-hormones-estrobolome","type":"Fact","kw":"Your gut bacteria help regulate oestrogen through something called the estrobolome. What it means, why gut health matters for hormones, and how to support it."},{"name":"Cycle Syncing: Hype, or Genuinely Helpful?","slug":"cycle-syncing-hype-or-helpful","type":"Tip","kw":"Cycle syncing means matching your food, workouts and tasks to your menstrual phases. What's evidence-based, what's overblown, and how to use the useful part."},{"name":"Seed Cycling: Does It Actually Balance Your Hormones?","slug":"seed-cycling-evidence","type":"Research","kw":"Seed cycling promises to balance hormones with pumpkin, flax, sesame and sunflower seeds. Here's what the evidence says — and whether it's worth doing."},{"name":"\"Adrenal Fatigue\": What's Real, What's Not, and What to Do Instead","slug":"adrenal-fatigue-myth","type":"Fact","kw":"\"Adrenal fatigue\" is a popular online diagnosis — but is it real? An honest look at the science, what's behind the symptoms, and where to focus."},{"name":"Surgical Menopause: When Menopause Happens Overnight","slug":"surgical-menopause","type":"Article","kw":"Having your ovaries removed triggers menopause immediately, not gradually. What surgical menopause feels like, why symptoms hit hard, and how to prepare."},{"name":"Early Menopause: When It Arrives Before You Expected","slug":"early-menopause-before-45","type":"Article","kw":"Menopause before 45 — or before 40 — is more common than many realise. The signs, the causes, why it matters for long-term health, and where to get help."},{"name":"The Hormone Crash After Birth: Postpartum, Honestly","slug":"postpartum-hormones-explained","type":"Article","kw":"After birth, your hormones don't ease down — they plummet. What that does to mood, sleep and your body, what's normal, and when to reach for support."},{"name":"Iron, Fatigue and Heavy Periods: The Link That's Easy to Miss","slug":"iron-deficiency-heavy-periods-fatigue","type":"Article","kw":"Exhausted no matter how much you sleep? Heavy periods are a common cause of low iron in women. The signs, the simple test, and how to fix it safely."},{"name":"Hormonal Bloating: Why It Happens and How to Feel Less Like a Balloon","slug":"hormonal-bloating","type":"Tip","kw":"That premenstrual or perimenopausal bloat is real and hormonal. Why your hormones cause water retention and gut changes — and simple ways to ease it."},{"name":"Hormonal Headaches and Migraines: The Cycle Connection","slug":"hormonal-headaches-migraines","type":"Article","kw":"Headaches or migraines that show up around your period or in perimenopause are often hormonal. Why the oestrogen drop triggers them, and what helps."},{"name":"Coming Off the Pill: What Actually Happens to Your Hormones","slug":"coming-off-the-pill-hormones","type":"Article","kw":"Thinking of stopping the pill? What to expect when your natural cycle returns, how long it takes, and the symptoms that can show up along the way."},{"name":"Fibroids: A Common Cause of Heavy Periods Few People Mention","slug":"fibroids-heavy-periods","type":"Article","kw":"Fibroids are extremely common and a frequent cause of heavy periods and pelvic pressure. What they are, when they matter, and the options available."},{"name":"Endometriosis: When Period Pain Isn't Just \"Bad Periods\"","slug":"endometriosis-period-pain","type":"Article","kw":"Period pain that stops your life isn't something to push through. The signs of endometriosis, why diagnosis takes so long, and what you can do."},{"name":"Perimenopause vs Menopause: What's the Difference?","slug":"perimenopause-vs-menopause","type":"Fact","kw":"Perimenopause and menopause are not the same thing. A clear, plain-language explanation of the difference, the timeline, and which stage you might be in."},{"name":"Should You Get Your Hormones Tested? A Practical Guide","slug":"should-you-test-your-hormones","type":"Tip","kw":"Home hormone tests are everywhere — but are they useful? When hormone testing helps women, when it misleads, and what to ask your doctor."},{"name":"Is Intermittent Fasting Right for Women's Hormones?","slug":"intermittent-fasting-women-hormones","type":"Research","kw":"Intermittent fasting is popular, but it affects women differently than men. What the research suggests, who it may suit, and the cautions worth knowing."},{"name":"Alcohol and Your Hormones: The Honest Picture for Women","slug":"alcohol-and-womens-hormones","type":"Article","kw":"How does alcohol affect women's hormones, sleep, and menopause symptoms? An honest, non-preachy look — and simple ways to reduce the impact."},{"name":"Supplements for Women's Hormones: What the Evidence Says (and Doesn't)","slug":"supplements-women-hormones-evidence","type":"Tip","kw":"The supplement aisle is full of hormone promises. An honest look at which ones have real evidence for women — and which are mostly marketing."},{"name":"Why Lifting Weights Is the Best Thing for Midlife Hormones","slug":"strength-training-midlife-hormones","type":"Tip","kw":"If you do one thing for your hormones in midlife, make it strength training. Why lifting protects muscle, bones, metabolism and mood — and how to start."},{"name":"Eating for Your Hormones: A No-Nonsense Plate","slug":"eating-for-your-hormones","type":"Tip","kw":"No special \"hormone diet\" required. The simple, evidence-based way to build meals that support steady energy, mood and hormone health for women."},{"name":"Cortisol and Your Hormones: How Stress Hijacks the System","slug":"cortisol-stress-hormones-women","type":"Article","kw":"Chronic stress doesn't just feel bad — it disrupts your sex hormones, sleep, cycle and weight. How cortisol works, and how to bring it back down."},{"name":"Your Cycle, Phase by Phase: A Simple Map","slug":"menstrual-cycle-phases-explained","type":"Fact","kw":"Understand your menstrual cycle in plain language: the four phases, what each hormone does, and why you feel different across the month."},{"name":"Thyroid or Hormones? Why Women Get Misdiagnosed","slug":"thyroid-or-hormones-women","type":"Article","kw":"Fatigue, weight changes, low mood, brain fog — thyroid problems and perimenopause look almost identical. Why women get misdiagnosed and what to ask for."},{"name":"Estrogen Dominance: What It Really Means (and the Myths)","slug":"estrogen-dominance-explained","type":"Fact","kw":"\"Estrogen dominance\" is everywhere online — but what does it mean? A clear, honest look at the concept, the symptoms, and the hype."},{"name":"PCOS, Explained: The Most Common Hormone Condition in Women","slug":"pcos-explained","type":"Article","kw":"PCOS affects roughly 1 in 10 women, and many don't know they have it. What polycystic ovary syndrome really is, the signs, and how it's managed."},{"name":"PMS or Something More? Understanding PMDD","slug":"pms-vs-pmdd","type":"Article","kw":"When premenstrual symptoms become severe enough to disrupt your life, it may be PMDD, not ordinary PMS. How to tell the difference — and what helps."},{"name":"Protecting Your Bones Before and After Menopause","slug":"bone-health-menopause-osteoporosis","type":"Article","kw":"Women lose bone fastest in the years around menopause. Why oestrogen matters for bones — and the practical steps that protect against osteoporosis."},{"name":"The Heart-Health Shift Every Woman Should Know at Menopause","slug":"menopause-heart-health","type":"Research","kw":"Heart disease risk rises for women after menopause as oestrogen falls. What the research shows — and the steps that protect your heart most."},{"name":"Why Your Skin Changes at Menopause (and What Actually Helps)","slug":"menopause-skin-changes","type":"Article","kw":"Drier, thinner, less firm skin — or sudden adult acne? Menopause changes your skin through oestrogen and androgens. What's happening and what helps."},{"name":"Thinning Hair in Your 40s and 50s: The Hormone Link","slug":"hair-thinning-women-hormones","type":"Article","kw":"Noticing more hair in the brush or a wider parting? Hormonal shifts in midlife affect hair. Why it thins — and the evidence-based ways to support regrowth."},{"name":"Where Did My Libido Go? Hormones, Stress and Desire in Midlife","slug":"low-libido-women-midlife","type":"Article","kw":"Low libido in midlife is common and rarely about one thing. How hormones, stress, sleep and intimacy all play a part — and what can bring desire back."},{"name":"Vaginal Dryness and Intimacy After Menopause — You Have Options","slug":"vaginal-dryness-intimacy-menopause","type":"Article","kw":"Vaginal dryness and discomfort after menopause are common, treatable, and nothing to be embarrassed about. Why it happens and the options that help."},{"name":"Heavy or Erratic Periods in Perimenopause: What's Normal, What's Not","slug":"perimenopause-periods-heavy-irregular","type":"Article","kw":"Periods changing in your 40s — heavier, closer together, unpredictable? What's normal in perimenopause, and the red flags worth seeing a doctor about."},{"name":"The Aches No One Warned You About: Menopause and Joint Pain","slug":"menopause-joint-pain","type":"Article","kw":"Stiff, achy joints in your 40s and 50s? Falling oestrogen affects joints directly. Why menopause causes joint pain — and what eases it."},{"name":"Menopause Brain Fog: Why It Happens and When It Lifts","slug":"menopause-brain-fog","type":"Article","kw":"Forgetting words, losing your train of thought? Menopause brain fog is real and usually temporary. Why it happens — and how to think more clearly."},{"name":"Why Anxiety Spikes in Perimenopause (and What Calms It)","slug":"perimenopause-anxiety-mood","type":"Article","kw":"New or worsening anxiety in your 40s is often hormonal. Why perimenopause raises anxiety and mood swings — and evidence-based ways to steady it."},{"name":"The Truth About HRT: What the Latest Research Actually Says","slug":"truth-about-hrt-research","type":"Research","kw":"Is HRT safe? An honest, evidence-based look at what the research says about hormone replacement therapy — benefits, risks, and how the thinking has changed."},{"name":"5 Everyday Habits That Help Balance Your Hormones Naturally","slug":"balance-hormones-naturally-habits","type":"Tip","kw":"Five simple, evidence-based daily habits that support healthy hormone balance naturally — for women at any stage, from regular cycles to menopause."},{"name":"Oestrogen, Progesterone and Testosterone: A Woman's Hormones, Explained","slug":"womens-hormones-explained","type":"Fact","kw":"A plain-language guide to the three hormones that shape how women feel — oestrogen, progesterone and testosterone — what each does, and how they change with age."},{"name":"Can't Sleep the Way You Used To? How Hormones Hijack Your Rest","slug":"menopause-sleep-hormones","type":"Tip","kw":"Sleep problems in perimenopause and menopause are driven by hormones, not bad habits. Why you wake at 3am — and simple, evidence-based ways to sleep better."},{"name":"Hot Flushes and Night Sweats: What's Really Happening (and What Helps)","slug":"hot-flushes-night-sweats-what-helps","type":"Article","kw":"What causes hot flushes and night sweats in perimenopause and menopause — and evidence-based, practical ways to reduce them, from triggers to treatment options."},{"name":"Why Am I Gaining Weight Around My Middle? The Hormone Connection","slug":"menopause-weight-gain-belly-hormones","type":"Article","kw":"Menopause weight gain around the belly isn't about willpower. Learn how shifting oestrogen changes where you store fat — and what actually helps."},{"name":"How Long Do Menopause Symptoms Actually Last?","slug":"how-long-do-menopause-symptoms-last","type":"Article","kw":"How long do menopause symptoms last? The honest answer, what the research shows about hot flushes and the perimenopause timeline, and why it varies so much."},{"name":"Perimenopause: The First Signs Most Women Miss","slug":"perimenopause-first-signs","type":"Article","kw":"The first signs of perimenopause are easy to miss. Learn the early symptoms — irregular periods, sleep changes, mood shifts — and what's happening to your hormones."},{"name":"Testosterone in Women","slug":"testosterone-in-women","href":"/testosterone-in-women","type":"Guide","pin":["optimise","energy"],"kw":"testosterone in women, low testosterone in women, androgens, DHEA, libido, energy, fatigue, muscle, strength, bone, perimenopause, menopause, hormone balance"},{"name": "Painful Sex (Dyspareunia): Why It Happens and What Actually Helps", "slug": "painful-sex-dyspareunia-women", "type": "Article", "kw": "painful sex dyspareunia libido intimacy vaginal dryness oestrogen <p>Painful sex, the medical term is dyspareunia, is far more common than most women realise, affecting around three in four women at some po"},{"name": "The 34 Symptoms of Menopause: What's Real, What's Missing, and Where to Start", "slug": "34-symptoms-of-menopause", "type": "Article", "kw": "menopause symptoms list hot flushes mood brain fog full list <p>Search menopause symptoms and you meet the number 34. It is on clinic sites, in listicles, on waiting-room posters. Nobody mentions that"},{"name": "Can You Get Pregnant in Perimenopause? Yes, and Here's How Long It Lasts", "slug": "pregnant-in-perimenopause", "type": "Article", "kw": "pregnancy perimenopause fertility contraception cycles <p>Somewhere between the first missed period and the last, the condoms quietly stop appearing. Nobody announces it; it just stops feeling ne"},{"name": "Does HRT Cause Weight Gain? What the Evidence Actually Shows", "slug": "does-hrt-cause-weight-gain", "type": "Article", "kw": "HRT weight gain evidence menopause weight <p>It is the first question thousands of women ask about HRT, and often the last. The trials give a straight answer: pooled randomised evide"},{"name": "Low Oestrogen: The Symptoms, and Why It Isn't Only Menopause", "slug": "low-oestrogen-symptoms", "type": "Article", "kw": "low oestrogen estrogen symptoms energy mood cycles bone <p>Ask most women what low oestrogen means and they say menopause. For millions that is right, and it is also why a thirty-two-year-old with"},{"name": "Creatine for Women: What It Actually Does (and Why Midlife Changes the Answer)", "slug": "creatine-for-women", "type": "Article", "kw": "creatine women muscle strength brain midlife <p>Creatine spent thirty years in the men's aisle, and women were left thinking it was for bodybuilders, or something close to a steroid. It"},{"name": "Low Libido in Women: Causes, Evidence and What Actually Helps", "slug": "womens-libido-flagship", "href": "/womens-libido", "type": "Guide", "kw": "libido desire sex drive painful sex intimacy oestrogen testosterone perimenopause what helps"},{"name": "Medications That Lower Libido: The Evidence, Drug by Drug", "slug": "medications-lower-libido-w", "href": "/medications-that-lower-libido", "type": "Guide", "kw": "medications libido SSRIs antidepressants contraception sex drive side effects"},{"name": "BPA and Bisphenols: What They Do to Your Hormones", "slug": "disruptor-bpa", "href": "/hormone-disruptors/bpa", "type": "Fact", "kw": "BPA bisphenols plastics endocrine disruptors receipts cans hormones oestrogen"},{"name": "Phthalates: The Everyday Chemicals That Nudge Your Hormones", "slug": "disruptor-phthalates", "href": "/hormone-disruptors/phthalates", "type": "Fact", "kw": "phthalates fragrance plastics endocrine disruptors hormones everyday products"},{"name": "Ringing Ears and Menopause: What the Evidence Shows", "slug": "menopause-hearing-tinnitus", "type": "Article", "kw": "Up to 30% of women get new or worsening tinnitus in menopause. Why your ears have oestrogen receptors, where the evidence conflicts, and the dementia link."},{"name": "You Can Be in Perimenopause With Regular Periods", "slug": "perimenopause-diagnosis-2026", "type": "Article", "kw": "2026 research found hot flushes and vaginal dryness identify perimenopause earlier than cycle changes. Why you can be in it with regular periods, and what to say."},{"name": "Menopause and Your Mouth: Gums, Teeth and the Bone Beneath", "slug": "menopause-oral-health", "type": "Article", "kw": "Your gums and vaginal tissue share the same oestrogen receptors. Why gum disease accelerates after menopause, what burning mouth syndrome is, and what to ask your dentist."},{"name": "Menopause and Fatty Liver: The Risk That Doubles After 50", "slug": "menopause-fatty-liver-masld", "type": "Article", "kw": "Fatty liver risk nearly doubles after menopause, and liver enzymes often look normal. Why oestrogen was protecting you, and why the HRT route matters."},{"name": "Lichen Sclerosus: The Diagnosis Women Wait Years For", "slug": "lichen-sclerosus", "type": "Article", "kw": "Vulval itching that keeps coming back is often not thrush. Lichen sclerosus affects 1 in 30 women, takes 4.6 years to diagnose, and causes permanent scarring."},{"name": "Dry Eyes and Dry Mouth in Menopause: The Symptoms Nobody Connects", "slug": "dry-eyes-dry-mouth-menopause", "type": "Article", "kw": "Gritty eyes and a dry mouth in midlife are hormonal symptoms nobody joins up. Why HRT may not help your eyes, and when the combination points elsewhere."},{"name": "Menopause and Type 2 Diabetes: What Actually Drives the Risk", "slug": "menopause-and-diabetes-risk", "type": "Article", "kw": "Diabetes risk rises after menopause, but oestrogen may not be the main driver. What the evidence shows, which tests catch it early, and what actually helps."},{"name": "Adenomyosis: The Condition Behind Heavy, Painful Periods", "slug": "adenomyosis-explained", "type": "Article", "kw": "Adenomyosis causes heavy bleeding and a dragging pelvic pain, affects up to a third of women, and a normal scan does not rule it out. What to ask for."},{"name": "Menopause or Autoimmune? The Overlap That Delays Diagnosis for Years", "slug": "menopause-autoimmune", "type": "Article", "kw": "Fatigue, aching joints and brain fog fit perimenopause, but also several autoimmune conditions that peak in the same years. How to tell, and what to ask for."},{"name": "Histamine Intolerance and Oestrogen: Why Wine Suddenly Doesn't Agree With You", "slug": "histamine-intolerance-oestrogen", "type": "Article", "kw": "Wine, cheese and leftovers causing symptoms they never used to? Why oestrogen and histamine amplify each other, and why it surfaces in perimenopause."},{"name": "GLP-1 Medications and Women's Hormones: What Nobody Tells You", "slug": "glp1-and-womens-hormones", "type": "Article", "kw": "GLP-1 medicines affect women differently: cycle changes, returning fertility, and one drug that weakens the pill while another does not. What to know before starting."},{"name": "Testosterone for Women: What It Treats, and What It Doesn't", "slug": "testosterone-for-women", "type": "Article", "kw": "Testosterone for women: what the evidence supports, what it does not, and why it is prescribed off-label. The only proven use, correct dosing and safe monitoring."},{"name": "High Oestrogen Symptoms, and What Is Really Driving Them", "slug": "high-oestrogen-symptoms", "type": "Article", "kw": "Breast tenderness, heavy periods and worse PMS point to high oestrogen. What drives it, why perimenopause can raise it, and what genuinely lowers it."},{"name": "Losing Weight in Menopause: What Actually Works After 45", "slug": "menopause-weight-loss", "type": "Article", "kw": "A four-week starting plan for losing fat without losing muscle in menopause. What to eat, how to train, what to measure, and what to do when nothing happens."},{"name": "Signs of Low Progesterone, the Hormone That Falls First", "slug": "signs-of-low-progesterone", "type": "Article", "kw": "Progesterone falls before oestrogen in perimenopause. The signs, why one blood test misleads, what helps, and two things worth being sceptical about."},{"name": "HRT Side Effects: What Settles, What Needs Changing, What Needs Checking", "slug": "hrt-side-effects", "type": "Article", "kw": "Most HRT side effects settle within three months, some mean the dose or route needs changing, and a few need checking. How to tell which is which."},{"name": "What Age Does Menopause Start? The Average, the Range and What Moves It", "slug": "what-age-does-menopause-start", "type": "Article", "kw": "The average age of menopause is 51, but the normal range is wider than most women are told. What brings it forward, what does not, and when to get checked."},{"name": "Flame Retardants: a hormone disruptor explained", "slug": "disruptor-flame-retardants", "type": "Guide", "kw": "disruptor chemicals everyday exposure Flame retardants from furniture and electronics collect in household dust. Why they matter for hormones, and how airing and dusting lowers exposure.", "href": "/hormone-disruptors/flame-retardants"},{"name": "UV Filters: a hormone disruptor explained", "slug": "disruptor-uv-filters", "type": "Guide", "kw": "disruptor chemicals everyday exposure Some chemical UV filters show hormone activity in studies. How to keep protecting your skin while lowering exposure, using mineral sunscreen.", "href": "/hormone-disruptors/uv-filters"},{"name": "Triclosan: a hormone disruptor explained", "slug": "disruptor-triclosan", "type": "Guide", "kw": "disruptor chemicals everyday exposure Triclosan is an antibacterial agent with thyroid-related concerns and little everyday benefit over plain soap. Where it appears and the simple swap.", "href": "/hormone-disruptors/triclosan"},{"name": "Parabens: a hormone disruptor explained", "slug": "disruptor-parabens", "type": "Guide", "kw": "disruptor chemicals everyday exposure Parabens are preservatives in cosmetics with weak oestrogen-like activity. What the evidence really shows, and easy swaps if you want to reduce them.", "href": "/hormone-disruptors/parabens"},{"name": "PFAS: a hormone disruptor explained", "slug": "disruptor-pfas", "type": "Guide", "kw": "disruptor chemicals everyday exposure PFAS are long-lasting non-stick and water-resistant chemicals linked to thyroid and other effects. Where they hide in the kitchen and home, and how to cut exposure.", "href": "/hormone-disruptors/pfas"}];
-  var DATA_TOOLS = [{"slug":"testosterone-test","name":"Free Testosterone Test","blurb":"A 5-minute free-T calculator and 19-point symptom check that turns how you feel into a clear score.","track":"men","goals":["optimise","energy","libido","mood","weight","sleep","strength"]},{"slug":"andropause-calculator","name":"Andropause Calculator","blurb":"Find your hormonal-age stage using the validated ADAM and AMS questionnaires. No blood test needed.","track":"men","goals":["optimise","energy","mood","libido"]},{"slug":"testosterone-blood-test","name":"Testosterone Blood Test Guide","blurb":"Exactly which markers to ask for, what the numbers mean, and trusted at-home test providers.","track":"men","goals":["optimise"]},{"slug":"workout-generator","name":"Workout Generator","blurb":"Build a free weekly training plan matched to your goal, equipment and hormones.","track":"both","goals":["strength","weight","energy"]},{"slug":"testosterone-tracker","name":"Optimisation Tracker","blurb":"A 12-week measurement system to see what is actually moving your numbers.","track":"men","goals":["optimise","strength"]},{"slug":"hormone-quiz","name":"Hormone Type Quiz","blurb":"A 12-question quiz to map your perimenopause stage and hormone pattern. No email needed.","track":"women","goals":["optimise","flushes","mood","cycles","brainfog","weight","energy"]},{"slug":"perimenopause-blood-test","name":"Perimenopause Blood Test Guide","blurb":"Which hormones to test, when in your cycle to test them, and trusted at-home providers.","track":"women","goals":["optimise","cycles","flushes"]},{"slug":"foods","name":"Hormone-Boosting Foods","blurb":"Search 80 everyday foods rated for hormone health: what to lean on, and what to limit.","track":"both","goals":["optimise","energy","weight"]},{"slug":"supplements-guide","name":"Supplements Guide","blurb":"An honest, evidence-graded guide to what genuinely helps, what is mixed, and what is hype.","track":"both","goals":["optimise"]},{"slug":"tools/menopause-symptom-score","name":"Menopause Symptom Score","blurb":"An MRS-based score of how severe your symptoms are across three areas.","track":"women","goals":["flushes","mood","brainfog","energy"]},{"slug":"tools/hormone-imbalance-check","name":"Hormone Imbalance Check","blurb":"Fifteen questions to see which hormone pattern best fits your symptoms.","track":"women","goals":["optimise","mood","cycles","energy"]},{"slug":"tools/pcos-symptom-checker","name":"PCOS Symptom Checker","blurb":"A private ten-question screen based on the Rotterdam criteria.","track":"women","goals":["cycles"],"boost":1},{"slug":"tools/menopause-age-calculator","name":"Menopause Age Estimator","blurb":"Estimate your likely age of natural menopause from family history and lifestyle.","track":"women","goals":["optimise","cycles"]},{"slug":"tools/menopause-weight-quiz","name":"Menopause Weight-Gain Check","blurb":"Ten questions that rank the real drivers of midlife belly fat.","track":"women","goals":["weight"],"boost":2},{"slug":"tools/estrogen-balance-quiz","name":"Oestrogen Balance Check","blurb":"See whether your symptoms lean towards high or low oestrogen.","track":"women","goals":["mood","cycles","flushes"]},{"slug":"tools/ovulation-cycle-calculator","name":"Ovulation & Cycle Calculator","blurb":"Your next period, fertile window, ovulation day and current cycle phase.","track":"women","goals":["cycles"],"boost":2},{"slug":"tools/free-estradiol-calculator","name":"Free Oestradiol Calculator","blurb":"Estimate free and bioavailable oestradiol from your blood results.","track":"women","goals":["optimise"]},{"slug":"tools/seed-cycling-calculator","name":"Seed Cycling Calculator","blurb":"Which seeds to eat today for your cycle, with an honest take on the evidence.","track":"women","goals":["cycles"]},{"slug":"tools/period-predictor","name":"Period Predictor","blurb":"See when your next few periods are likely to arrive.","track":"women","goals":["cycles"]},{"slug":"tools/low-testosterone-score","name":"Low Testosterone Symptom Score","blurb":"Eleven questions for a clear score across three symptom areas.","track":"men","goals":["energy","libido","mood"]},{"slug":"tools/erection-health-check","name":"Erection Health Check","blurb":"A private six-question self-check with an instant score.","track":"men","goals":["libido"],"boost":2},{"slug":"tools/free-testosterone-calculator","name":"Free Testosterone Calculator","blurb":"Estimate free and bioavailable testosterone from total T, SHBG and albumin.","track":"men","goals":["optimise"],"boost":1},{"slug":"tools/testosterone-level-checker","name":"Testosterone Unit Converter","blurb":"Convert ng/dL to nmol/L and see whether your total T is below the clinical threshold.","track":"men","goals":["optimise"]},{"slug":"tools/testosterone-lifestyle-score","name":"Testosterone Lifestyle Score","blurb":"How well your sleep, training, diet and stress support your testosterone.","track":"men","goals":["optimise","energy","sleep","weight"]},{"slug":"tools/testosterone-foods-score","name":"Testosterone Foods Score","blurb":"Score how well your diet supports testosterone, with what to eat and limit.","track":"men","goals":["weight","energy"],"boost":1},{"slug":"tools/waist-to-height-ratio","name":"Waist-to-Height Ratio","blurb":"A simple, validated check of visceral fat and its link to your hormones.","track":"both","goals":["weight"]},{"slug":"tools/cortisol-stress-check","name":"Cortisol & Stress Check","blurb":"Fourteen questions that score your stress-hormone load and what helps.","track":"both","goals":["mood"],"boost":2},{"slug":"tools/sleep-quality-score","name":"Sleep Quality Score","blurb":"Six quick questions for an instant sleep score. Sleep is the top hormone lever.","track":"both","goals":["sleep"],"boost":2},{"slug":"tools/vitamin-d-risk-check","name":"Vitamin D Risk Check","blurb":"A nine-factor assessment of your vitamin D deficiency risk.","track":"both","goals":["energy","mood"],"boost":1},{"slug":"tools/ffmi-calculator","name":"FFMI Calculator","blurb":"Your fat-free mass index and how much lean mass you have left to gain.","track":"both","goals":["strength"],"boost":2},{"slug":"tools/protein-intake-calculator","name":"Protein Intake Calculator","blurb":"Your daily protein target, range and per-meal split.","track":"both","goals":["weight","strength"],"boost":1},{"slug":"tools/insulin-resistance-calculator","name":"Insulin Resistance Calculator","blurb":"Estimate HOMA-IR or the TyG index from a fasting blood test.","track":"both","goals":["weight"]},{"slug":"tools/tdee-calculator","name":"TDEE & Calorie Calculator","blurb":"Your daily calories for fat loss, maintenance or muscle, plus a protein target.","track":"both","goals":["weight"]},{"slug":"tools/hormone-age-quiz","name":"Hormone Age Quiz","blurb":"Eight lifestyle questions that estimate your body age against your real age.","track":"both","goals":["optimise"]},{"slug":"testosterone-levels-by-age","name":"Testosterone by Age","blurb":"Normal and optimal ranges by decade for total T, free T, SHBG and oestradiol.","track":"men","goals":["optimise"],"boost":1},{"slug":"menopause-stage-quiz","name":"Menopause Stage Check","blurb":"Place yourself on the medical menopause map from your cycle and symptoms.","track":"women","goals":["optimise","flushes","cycles","mood","brainfog","weight","energy"],"boost":1},{"slug":"trt","name":"All about TRT","blurb":"Benefits, risks, costs and where to start, without the hype.","track":"men","goals":["optimise"]},{"slug":"hrt","name":"All about HRT","blurb":"Benefits, risks, types and where to start, without the scare stories.","track":"women","goals":["optimise"]},{"slug":"free-tools","name":"All Free Tools","blurb":"Every free calculator, quiz and check on the site, in one place.","track":"both","goals":["optimise"]},{"slug": "hrt-checker", "name": "HRT Checker", "blurb": "Answer a few questions and get a personalised guide to discussing HRT with your GP, grounded in NICE guidance.", "track": "women", "goals": ["flushes", "optimise", "mood", "cycles"], "boost": 1},{"slug": "home-hormone-audit", "name": "Home Hormone Audit", "blurb": "A free, room-by-room check of everyday products that may nudge your hormones, with simple swaps and a printable checklist.", "track": "both", "goals": ["optimise", "energy", "mood"], "boost": 2},{"slug": "hormone-tracker", "name": "The Hormone Blueprint Tracker", "blurb": "A 90-day cycle and symptom tracker for women: 11 auto-calculating worksheets for sleep, mood and 16 blood markers.", "track": "women", "goals": ["cycles", "optimise"], "boost": 1},{"slug": "tools/testosterone-gains-quiz", "name": "Is Testosterone Limiting Your Gains?", "blurb": "Stalled in the gym? 13 questions separate a hormone problem from the basics. Free, no email.", "track": "men", "goals": ["strength"], "boost": 2},{"slug": "tools/body-fat-calculator", "name": "Body Fat Calculator", "blurb": "The US Navy tape method: your body fat, lean mass and FFMI in two minutes. Free, no email.", "track": "both", "goals": ["weight", "strength"], "boost": 1},{"slug": "tools/one-rep-max-calculator", "name": "One-Rep Max Calculator", "blurb": "Your 1RM from seven formulas, a full training table, and where the lift sits. Free, no email.", "track": "both", "goals": ["strength"]},{"slug": "tools/natural-muscle-potential", "name": "Natural Muscle Potential", "blurb": "How much muscle your frame can carry without drugs, and how far along you already are. Free, no email.", "track": "men", "goals": ["strength"]},{"slug": "tools/creatine-calculator", "name": "Creatine Calculator", "blurb": "Your creatine dose by body weight, a saturation timeline, and the myths sorted honestly. Free, no email.", "track": "both", "goals": ["strength", "brainfog"]}];
-
-  var GOAL_KW = {
-    men: {
-      energy:   ['energy','fatigue','tired','exhaust','afternoon','cortisol','sluggish','wake','b12','iron','adrenal'],
-      libido:   ['libido','sex','erection','erectile','desire','drive','morning erection','tongkat','fadogia','zinc','boron','maca'],
-      mood:     ['mood','depress','motivation','irritab','brain fog','focus','anxiety','stress','cortisol','wellbeing'],
-      weight:   ['weight','fat','belly','visceral','lose','obes','metaboli','insulin','waist','diet','calorie','sugar'],
-      sleep:    ['sleep','tired','wake','rest','insomnia','night','melatonin','magnesium','circadian','cortisol','alcohol'],
-      strength: ['muscle','strength','train','workout','lift','gym','protein','recovery','creatine','gains','exercise','cardio'],
-      optimise: ['testosterone','optimi','hormone','health','reset','baseline','blood test','supplement','lifestyle','low t','symptom','andropause']
-    },
-    women: {
-      flushes:  ['hot flash','flush','night sweat','sweat','vasomotor','temperature','menopause','black cohosh'],
-      mood:     ['mood','anxiety','depress','irritab','emotional','stress','wellbeing','low mood','overwhelm'],
-      cycles:   ['cycle','period','menstru','irregular','bleeding','pms','ovulat','fertility','progesterone','pcos'],
-      brainfog: ['brain fog','memory','focus','concentrat','cognit','forget','clarity','sharp'],
-      weight:   ['weight','fat','belly','waist','metaboli','insulin','midsection','menopause weight','bloat'],
-      energy:   ['energy','fatigue','tired','exhaust','sleep','cortisol','thyroid','sluggish','iron','adrenal'],
-      optimise: ['hormone','oestrogen','estrogen','perimenopause','menopause','balance','health','hrt','supplement','progesterone']
-    }
-  };
-
-  /* ---- v2.4.0 CURATION LAYER ------------------------------------------------
-   * Keyword ranking alone picked L-citrulline for low mood and watermelon for
-   * brain fog. These hand-picked lists lead every selector; keyword relevance
-   * only fills gaps. Unproven supplements are never recommended: they appear
-   * in a separate "probably skip" list with no shop link.                    */
-  var CUR = {
-    men: {
-      energy:   { foods: ['oysters','liver','eggs','salmon','spinach','lentils','oats'], limits: ['energy-drinks','sugary-drinks','alcohol','ultra-processed-foods'],
-                  supps: ['vitamin-d3-k2','magnesium','vitamin-b12','ashwagandha'], skip: ['ginseng','proprietary-blends'],
-                  qs: ['does-sleep-affect-testosterone','low-testosterone-symptoms','what-causes-low-testosterone','does-vitamin-d-raise-testosterone','does-stress-lower-testosterone'],
-                  arts: ['mens-articles/sleep-apnoea-and-testosterone','doctor-said-normal-but-feel-tired','mens-articles/what-causes-low-testosterone'] },
-      libido:   { foods: ['oysters','pumpkin-seeds','beets','pistachios','watermelon','extra-virgin-olive-oil','salmon'], limits: ['alcohol','spearmint-peppermint-tea','licorice','processed-meat'],
-                  supps: ['zinc','tongkat-ali','fenugreek','l-citrulline'], skip: ['tribulus','horny-goat-weed'],
-                  qs: ['low-testosterone-erectile-dysfunction','does-tongkat-ali-work','do-testosterone-supplements-work','does-zinc-raise-testosterone','low-testosterone-symptoms'],
-                  arts: ['libido','mens-articles/prolactin-and-testosterone','medications-that-lower-libido'] },
-      mood:     { foods: ['salmon','sardines','mackerel','eggs','kefir','spinach','walnuts'], limits: ['alcohol','energy-drinks','ultra-processed-foods','sugary-drinks'],
-                  supps: ['omega-3','vitamin-d3-k2','magnesium','ashwagandha'], skip: ['dhea','pregnenolone'],
-                  qs: ['low-testosterone-symptoms','does-stress-lower-testosterone','does-sleep-affect-testosterone','does-alcohol-lower-testosterone','does-ashwagandha-raise-testosterone'],
-                  arts: ['mens-articles/testosterone-and-depression','mens-articles/testosterone-and-cognition','cortisol-spiking-before-lunch'] },
-      weight:   { foods: ['eggs','lentils','chicken','greek-yogurt','broccoli','oats','beans'], limits: ['sugary-drinks','ultra-processed-foods','refined-flour','beer'],
-                  supps: ['vitamin-d3-k2','creatine','omega-3','magnesium'], skip: ['forskolin','proprietary-blends'],
-                  qs: ['low-testosterone-weight-gain','does-sugar-lower-testosterone','foods-that-lower-testosterone','how-to-lower-estrogen-in-men','does-cardio-lower-testosterone'],
-                  arts: ['stubborn-belly-fat-men','mens-articles/fatty-liver-and-testosterone','mens-articles/glp1-and-testosterone'] },
-      sleep:    { foods: ['kiwi','cherries','chamomile-tea','salmon','pumpkin-seeds','oats','kefir'], limits: ['alcohol','coffee','energy-drinks','pre-workout-stimulants'],
-                  supps: ['magnesium','ashwagandha','vitamin-d3-k2'], skip: ['zma','proprietary-blends'],
-                  qs: ['does-sleep-affect-testosterone','does-magnesium-help-sleep','does-alcohol-lower-testosterone','morning-vs-evening-testosterone','does-stress-lower-testosterone'],
-                  arts: ['mens-articles/sleep-apnoea-and-testosterone','sleep-90-minute-rule','wake-up-tired-after-8-hours'] },
-      strength: { foods: ['eggs','chicken','greek-yogurt','cottage-cheese','salmon','oats','grass-fed-beef'], limits: ['alcohol','ultra-processed-foods','sugary-drinks','pre-workout-stimulants'],
-                  supps: ['creatine','vitamin-d3-k2','omega-3','magnesium'], skip: ['turkesterone','ecdysterone'],
-                  qs: ['does-lifting-increase-testosterone','does-testosterone-build-muscle','does-creatine-affect-testosterone','does-cardio-lower-testosterone','increase-testosterone-naturally'],
-                  arts: ['mens-articles/does-lifting-increase-testosterone','testosterone-muscle-growth-science','how-much-muscle-naturally'] },
-      optimise: { foods: ['eggs','salmon','oysters','extra-virgin-olive-oil','spinach','brazil-nuts','pumpkin-seeds'], limits: ['alcohol','ultra-processed-foods','sugary-drinks','trans-fats'],
-                  supps: ['vitamin-d3-k2','zinc','magnesium','omega-3'], skip: ['tribulus','proprietary-blends'],
-                  qs: ['increase-testosterone-naturally','normal-testosterone-levels-by-age','what-is-free-testosterone','do-i-have-low-testosterone','best-testosterone-booster'],
-                  arts: ['mens-articles/what-causes-low-testosterone','mens-articles/generational-testosterone-decline','signs-of-low-testosterone-men-ignore'] }
-    },
-    women: {
-      flushes:  { foods: ['soy-tofu','flaxseed','tempeh','natto','lentils','salmon','broccoli'], limits: ['alcohol','coffee','sugary-drinks','energy-drinks'],
-                  supps: ['phytoestrogens','vitamin-e','magnesium-women'], skip: ['black-cohosh','evening-primrose-oil'],
-                  qs: ['what-helps-with-hot-flashes','menopause-night-sweats','hrt-benefits','when-to-start-hrt','waking-up-3am-perimenopause'],
-                  arts: ['hot-flushes-night-sweats-what-helps','hrt-side-effects','menopause-at-work'] },
-      mood:     { foods: ['salmon','sardines','walnuts','eggs','kefir','spinach','blueberries'], limits: ['alcohol','energy-drinks','ultra-processed-foods','sugary-drinks'],
-                  supps: ['omega-3-women','vitamin-d3-k2-women','saffron','magnesium-women'], skip: ['adaptogen-blends','hormone-balancing-blends'],
-                  qs: ['can-perimenopause-cause-anxiety','hrt-benefits','menopause-symptoms','menopause-fatigue','balance-hormones-naturally'],
-                  arts: ['menopause-depression','perimenopause-anxiety-mood','thyroid-or-hormones-women'] },
-      cycles:   { foods: ['lentils','spinach','salmon','pumpkin-seeds','oats','beans','eggs'], limits: ['alcohol','sugary-drinks','ultra-processed-foods','added-sugar'],
-                  supps: ['inositol','magnesium-women','iron','vitex'], skip: ['wild-yam','dong-quai'],
-                  qs: ['am-i-in-perimenopause','signs-of-low-progesterone','pcos-symptoms','does-inositol-help-pcos','first-signs-of-perimenopause'],
-                  arts: ['perimenopause-periods-heavy-irregular','signs-of-low-progesterone','adenomyosis-explained'] },
-      brainfog: { foods: ['salmon','eggs','blueberries','walnuts','sardines','spinach','broccoli'], limits: ['alcohol','sugary-drinks','ultra-processed-foods','energy-drinks'],
-                  supps: ['omega-3-women','creatine-women','vitamin-b12-women','vitamin-d3-k2-women'], skip: ['adaptogen-blends','hormone-balancing-blends'],
-                  qs: ['menopause-brain-fog','perimenopause-vs-menopause','should-women-take-creatine','hrt-benefits','balance-hormones-naturally'],
-                  arts: ['menopause-brain-fog','perimenopause-adhd-women','thyroid-or-hormones-women'] },
-      weight:   { foods: ['eggs','greek-yogurt','lentils','chicken','broccoli','oats','salmon'], limits: ['sugary-drinks','ultra-processed-foods','refined-flour','alcohol'],
-                  supps: ['creatine-women','vitamin-d3-k2-women','omega-3-women','magnesium-women'], skip: ['apple-cider-vinegar','detox-cleanse'],
-                  qs: ['menopause-weight-gain','best-diet-for-menopause','does-hrt-cause-weight-gain','balance-hormones-naturally','should-women-take-creatine'],
-                  arts: ['menopause-weight-loss','menopause-weight-gain-belly-hormones','strength-training-midlife-hormones'] },
-      energy:   { foods: ['eggs','lentils','spinach','oats','salmon','beans','pumpkin-seeds'], limits: ['energy-drinks','sugary-drinks','alcohol','ultra-processed-foods'],
-                  supps: ['iron','vitamin-b12-women','vitamin-d3-k2-women','magnesium-women'], skip: ['adaptogen-blends','maca-women'],
-                  qs: ['menopause-fatigue','magnesium-for-menopause','waking-up-3am-perimenopause','hormone-imbalance-symptoms','balance-hormones-naturally'],
-                  arts: ['iron-deficiency-heavy-periods-fatigue','thyroid-or-hormones-women','adrenal-fatigue-myth'] },
-      optimise: { foods: ['flaxseed','salmon','soy-tofu','broccoli','blueberries','extra-virgin-olive-oil','kefir'], limits: ['alcohol','ultra-processed-foods','sugary-drinks','trans-fats'],
-                  supps: ['vitamin-d3-k2-women','omega-3-women','magnesium-women','creatine-women'], skip: ['hormone-balancing-blends','wild-yam'],
-                  qs: ['am-i-in-perimenopause','perimenopause-vs-menopause','supplements-for-menopause','hormone-imbalance-symptoms','when-to-start-hrt'],
-                  arts: ['what-age-does-menopause-start','bone-health-menopause-osteoporosis','menopause-heart-health'] }
-    }
-  };
-
-  /* Stage-specific: a question and an article that lead, and a short card. */
-  var STAGE_CUR = {
-    men: {
-      starting:       { qs: ['do-i-have-low-testosterone'], arts: [] },
-      normal_but_off: { qs: ['what-is-free-testosterone'], arts: ['normal-blood-test-low-testosterone'] },
-      have_bloods:    { qs: ['what-is-free-testosterone','what-is-shbg'], arts: ['how-to-read-blood-test-results'] }
-    },
-    women: {
-      starting:       { qs: ['am-i-in-perimenopause'], arts: [] },
-      normal_but_off: { qs: ['hormone-imbalance-symptoms'], arts: ['thyroid-or-hormones-women'] },
-      have_bloods:    { qs: ['am-i-in-perimenopause'], arts: ['perimenopause-diagnosis-2026'] }
-    }
-  };
-
-  var STAGE_CARD = {
-    men: {
-      starting: { title: "Should you get tested?",
-        body: "Not straight away. If your symptoms are mild, give the basics below a few weeks first. If they are strong, or they have not shifted, a morning blood test is the next step, and it is worth knowing what to ask for before you book it.",
-        links: [ { href: "/testosterone-blood-test", label: "The testosterone blood test guide" }, { href: "/questions/do-i-have-low-testosterone", label: "Do I have low testosterone?" }, { href: "/tools/low-testosterone-score", label: "Low testosterone symptom score" } ] },
-      normal_but_off: { title: "When 'normal' still feels wrong",
-        body: "A result can sit inside the lab range and still be low for you, especially if only total testosterone was measured or your SHBG is high. Ask for a repeat test before 11am that includes SHBG and albumin, so your free testosterone can be worked out.",
-        links: [ { href: "/normal-blood-test-low-testosterone", label: "When a normal result means low testosterone" }, { href: "/questions/what-is-free-testosterone", label: "What is free testosterone?" }, { href: "/doctor-said-normal-but-feel-tired", label: "Doctor said normal, still tired" } ] },
-      have_bloods: { title: "Putting your bloodwork to use",
-        body: "Check three things first: the sample was taken before 11am, it included SHBG and albumin, and any low result was repeated on a second morning. Then put your numbers into the free testosterone calculator, which tells you more than total testosterone alone.",
-        links: [ { href: "/tools/free-testosterone-calculator", label: "Free testosterone calculator" }, { href: "/how-to-read-blood-test-results", label: "How to read your blood test results" }, { href: "/questions/what-is-shbg", label: "What is SHBG?" }, { href: "/mens-articles/prolactin-and-testosterone", label: "Low T with low LH? Ask about prolactin" } ] }
-    },
-    women: {
-      starting: { title: "Do you need a blood test?",
-        body: "Often not. If you are over 45 with typical symptoms, NICE guidance says perimenopause can be recognised from your symptoms alone. Under 45, or if your symptoms are unusual, a blood test is more useful.",
-        links: [ { href: "/questions/am-i-in-perimenopause", label: "Am I in perimenopause?" }, { href: "/womens-articles/perimenopause-diagnosis-2026", label: "How perimenopause is diagnosed" }, { href: "/perimenopause-blood-test", label: "The perimenopause blood test guide" } ] },
-      normal_but_off: { title: "Normal results, still struggling?",
-        body: "Hormone levels can swing from day to day in perimenopause, so a normal result on one day does not rule it out. Thyroid, iron and vitamin D cause many of the same symptoms, so they are worth checking too.",
-        links: [ { href: "/womens-articles/thyroid-or-hormones-women", label: "Is it your thyroid or your hormones?" }, { href: "/womens-articles/iron-deficiency-heavy-periods-fatigue", label: "Iron deficiency and tiredness" }, { href: "/questions/am-i-in-perimenopause", label: "Am I in perimenopause?" } ] },
-      have_bloods: { title: "Making sense of your results",
-        body: "A single FSH or oestrogen result is a snapshot, not a verdict, because levels can change within days in perimenopause. Read it alongside your symptoms and your cycle, and look at thyroid, ferritin and vitamin D if they were included.",
-        links: [ { href: "/perimenopause-blood-test", label: "The perimenopause blood test guide" }, { href: "/womens-articles/perimenopause-diagnosis-2026", label: "How perimenopause is diagnosed" }, { href: "/womens-articles/thyroid-or-hormones-women", label: "Is it your thyroid or your hormones?" } ] }
-    }
-  };
-
-  /* When the stage is have_bloods, the 'test' lever ("get tested") no longer fits. */
-  var BLOODS_LEVER = {
-    men:   { title: "Read your results properly", kind: 'test', why: "'In range' is not the same as right for you. Look at free testosterone and SHBG, not total testosterone alone.", link: "/how-to-read-blood-test-results" },
-    women: { title: "Read your results in context", kind: 'test', why: "One blood test rarely settles perimenopause, because levels swing. Your symptoms and cycle pattern matter as much as the number.", link: "/perimenopause-blood-test" }
-  };
-
-  var SAFETY = {
-    mood: "If low mood has lasted more than two weeks, or you have thoughts of harming yourself, please talk to your GP. You can call Samaritans free on 116 123, day or night, or NHS 111 for urgent advice."
-  };
-
-  /* Recipes: the goal decides which recipe tags lead. Data comes from the page. */
-  var RECIPE_TAGS = {
-    men:   { energy: ['testosterone','insulin'], libido: ['testosterone'], mood: ['testosterone','sleep'], weight: ['insulin','testosterone'],
-             sleep: ['sleep','testosterone'], strength: ['testosterone'], optimise: ['testosterone','insulin'] },
-    women: { flushes: ['menopause'], mood: ['menopause','sleep'], cycles: ['menopause','insulin'], brainfog: ['menopause'],
-             weight: ['insulin','menopause'], energy: ['menopause','insulin'], optimise: ['menopause','insulin'] }
-  };
-  function pickRecipes(track, goal, list) {
+  /* Recipes come from a hidden list on the page. The week number moves the
+     window, so a returning visitor sees three other recipes each week. */
+  function pickRecipes(track, goal, list, week) {
     try {
       if (!list || !list.length) return [];
       var tags = (RECIPE_TAGS[track] && RECIPE_TAGS[track][goal]) || RECIPE_TAGS.men.optimise;
-      var cur = (CUR[track] && CUR[track][goal]) || {};
-      var foodWords = (cur.foods || []).map(function (s) { return s.replace(/-/g, ' '); });
-      var scored = list.map(function (r, i) {
-        var g = r.goals || [], c = 0;
-        if (g.indexOf(tags[0]) !== -1) c += 4;
-        if (tags[1] && g.indexOf(tags[1]) !== -1) c += 2;
-        var t = (r.tags || '').toLowerCase();
-        for (var k = 0; k < foodWords.length; k++) { if (foodWords[k] && t.indexOf(foodWords[k].split(' ')[0]) !== -1) c += 1; }
-        return { r: r, c: c, i: i };
-      }).filter(function (o) { return o.c >= 4 && o.r.slug && o.r.name; })
-        .sort(function (a, b) { return (b.c - a.c) || (a.i - b.i); });
-      var out = [], meals = {};
-      for (var j = 0; j < scored.length && out.length < 3; j++) {
-        var m = scored[j].r.meal || '';
-        if (meals[m]) continue;
-        meals[m] = 1; out.push(scored[j].r);
-      }
-      for (var j2 = 0; j2 < scored.length && out.length < 3; j2++) {
-        if (out.indexOf(scored[j2].r) === -1) out.push(scored[j2].r);
-      }
-      return out.map(function (r) { return { href: '/recipes/' + r.slug, name: r.name, meal: r.meal || '', time: r.time || '', photo: r.photo || '', alt: r.alt || r.name }; });
+      var ok = list.filter(function (r) { return r.slug && r.name && r.photo && (r.goals || []).indexOf(tags[0]) !== -1; });
+      if (ok.length < 12) list.forEach(function (r) { if (r.slug && r.name && r.photo && ok.indexOf(r) === -1 && (ok.length < 3 || (r.goals || []).indexOf(tags[1]) !== -1)) ok.push(r); });
+      var g = { b: [], m: [], d: [] };
+      ok.forEach(function (r) { var m = (r.meal || '').toLowerCase(); (m.indexOf('breakfast') !== -1 ? g.b : (m.indexOf('lunch') !== -1 ? g.m : (m.indexOf('dinner') !== -1 ? g.d : g.m))).push(r); });
+      var w = Math.max(0, week || 0), out = [], seen = {};
+      [g.b, g.m, g.d].forEach(function (a) { if (a.length) { var r = a[w % a.length]; if (!seen[r.slug]) { seen[r.slug] = 1; out.push(r); } } });
+      for (var i = 0; i < ok.length && out.length < 3; i++) { var r = ok[(w * 3 + i) % ok.length]; if (!seen[r.slug]) { seen[r.slug] = 1; out.push(r); } }
+      return out.map(function (r) { return { href: '/recipes/' + r.slug, name: r.name, meal: r.meal || '', time: r.time || '', photo: r.photo, alt: r.alt || r.name }; });
     } catch (e) { return []; }
   }
 
-  var NX = (function () {
-    /* affiliate discipline: on-page buy links ONLY via verified /recommends/* 301s */
-    var REC_SET = {"ashwagandha":1,"black-seed-oil":1,"blood-test-international":1,"blood-test-uk":1,"blood-test-us":1,"book":1,"boron":1,"citrulline":1,"citrulline-malate":1,"creatine":1,"evening-primrose-oil":1,"everlywell":1,"fella":1,"fenugreek":1,"forth":1,"glutamine":1,"informed-sport":1,"labdoor":1,"letsgetchecked":1,"magnesium":1,"medichecks":1,"moringa":1,"mushroom-complex":1,"mylabbox":1,"numan":1,"omega-3":1,"premium-d3-k2":1,"quality-lab-tested":1,"roman":1,"spirulina-chlorella":1,"supplement-stack-uk":1,"supplement-stack-us":1,"taurine":1,"thriva":1,"tongkat-ali":1,"trt-uk":1,"trt-us":1,"ultalab":1,"vitamin-b1":1,"vitamin-b12":1,"vitamin-d3-k2":1,"welzo":1,"zinc":1};
-    var REC_ALIAS = {
-      'l-citrulline':'citrulline','citrulline-malate':'citrulline-malate',
-      'omega-3-epa-dha':'omega-3','omega-3-fish-oil':'omega-3',
-      'magnesium-glycinate':'magnesium','magnesium-citrate':'magnesium',
-      'creatine-monohydrate':'creatine','vitamin-d3-k2':'vitamin-d3-k2',
-      'vitamin-d':'vitamin-d3-k2','vitamin-b-12':'vitamin-b12','vitamin-b-1':'vitamin-b1',
-      'spirulina':'spirulina-chlorella','chlorella':'spirulina-chlorella',
-      'black-seed':'black-seed-oil','evening-primrose':'evening-primrose-oil'
-    };
-    function recFor(slug) {
-      if (!slug) return null;
-      var base = slug.replace(/-women$/, '');
-      var cand = REC_ALIAS[base] || base;
-      return REC_SET[cand] ? ('/recommends/' + cand) : null;
-    }
-    var FOUND_M = ['salmon','eggs','spinach','kale','extra-virgin-olive-oil','oysters','brazil-nuts','avocado','pumpkin-seeds','broccoli'];
-    var FOUND_W = ['salmon','eggs','spinach','flaxseed','soy-tofu','broccoli','blueberries','extra-virgin-olive-oil','avocado','pumpkin-seeds'];
-    function rel(text, kws) { text = ('' + text).toLowerCase(); var s = 0; for (var i = 0; i < kws.length; i++) { if (kws[i] && text.indexOf(kws[i]) !== -1) s++; } return s; }
-    function kwf(track, goal) { var g = GOAL_KW[track] || GOAL_KW.men; return g[goal] || g.optimise; }
-    function tierClass(t) { return t === 'strong' ? 'works' : (t === 'some' ? 'some' : 'unproven'); }
-    function uniqBy(arr, key) { var seen = {}, out = []; arr.forEach(function (x) { var k = x[key]; if (!seen[k]) { seen[k] = 1; out.push(x); } }); return out; }
-
-    var FIDX = {}; DATA_FOODS.forEach(function (f) { FIDX[f.slug] = f; });
-    function curOf(track, goal) { return (CUR[track] && CUR[track][goal]) || {}; }
-    function foods(track, goal) {
-      var kws = kwf(track, goal); var found = track === 'women' ? FOUND_W : FOUND_M;
-      /* a food with no track is for both; a tracked food is only ever shown to that track */
-      function okT(f) { return !f.track || f.track === track; }
-      function comp(f) { return rel(f.name + ' ' + f.kw + ' ' + f.group, kws) * 3 + (found.indexOf(f.slug) !== -1 ? 2 : 0); }
-      /* No invented 0-100 score. The only honest facts we hold per food are its
-         CMS effect (Supports / Limit) and its group. Order already encodes relevance. */
-      function mk(f) {
-        return { name: f.name, group: f.group, href: '/foods/' + f.slug };
-      }
-      var sup = DATA_FOODS.filter(function (f) { return f.effect === 'Supports' && okT(f); })
-        .map(function (f) { return { f: f, c: comp(f) }; }).sort(function (a, b) { return b.c - a.c; });
-      var cf = curOf(track, goal), boosters = [], seenF = {};
-      (cf.foods || []).forEach(function (sl) { var f = FIDX[sl]; if (f && f.effect === 'Supports' && okT(f) && !seenF[sl]) { seenF[sl] = 1; boosters.push(mk(f)); } });
-      sup.forEach(function (o) { if (boosters.length < 7 && !seenF[o.f.slug]) { seenF[o.f.slug] = 1; boosters.push(mk(o.f)); } });
-      var lim = DATA_FOODS.filter(function (f) { return f.effect === 'Limit' && okT(f); })
-        .map(function (f) { return { f: f, c: rel(f.f ? '' : (f.name + ' ' + f.kw), kws) }; });
-      // recompute limits cleanly
-      lim = DATA_FOODS.filter(function (f) { return f.effect === 'Limit' && okT(f); })
-        .map(function (f) { return { f: f, c: rel(f.name + ' ' + f.kw, kws) }; }).sort(function (a, b) { return b.c - a.c; });
-      var limits = [], seenL = {};
-      (cf.limits || []).forEach(function (sl) { var f = FIDX[sl]; if (f && f.effect !== 'Supports' && okT(f) && !seenL[sl]) { seenL[sl] = 1; limits.push(mk(f)); } });
-      lim.forEach(function (o) { if (limits.length < 4 && !seenL[o.f.slug]) { seenL[o.f.slug] = 1; limits.push(mk(o.f)); } });
-      return { boosters: boosters, limits: limits, seeAll: '/foods' };
-    }
-
-    function supps(track, goal) {
-      var aud = track === 'women' ? 'Women' : 'Men'; var kws = kwf(track, goal);
-      var tierW = { strong: 2, some: 1, unproven: 0 };
-      var pool = DATA_SUPPS.filter(function (s) { return s.aud === aud; });
-      var byS = {}; pool.forEach(function (s) { byS[s.slug] = s; });
-      function mk(s) { return { name: s.name, tier: tierClass(s.tier), info: '/supplements/' + s.slug, recommends: recFor(s.slug) }; }
-      var cs = curOf(track, goal), picked = [], seen = {};
-      (cs.supps || []).forEach(function (sl) { var s = byS[sl]; if (s && s.tier !== 'unproven' && !seen[sl]) { seen[sl] = 1; picked.push(s); } });
-      if (picked.length < 3) {
-        pool.filter(function (s) { return s.tier !== 'unproven' && !seen[s.slug]; })
-          .map(function (s) { return { s: s, c: rel(s.name + ' ' + s.kw, kws) * 2 + (tierW[s.tier] || 0) }; })
-          .filter(function (o) { return o.c >= 3; })
-          .sort(function (a, b) { return b.c - a.c; })
-          .forEach(function (o) { if (picked.length < 3) { seen[o.s.slug] = 1; picked.push(o.s); } });
-      }
-      var skip = (cs.skip || []).map(function (sl) { return byS[sl]; }).filter(function (s) { return s && s.tier === 'unproven'; })
-        .map(function (s) { return { name: s.name, info: '/supplements/' + s.slug }; });
-      return { list: picked.slice(0, 4).map(mk), skip: skip, seeAll: '/supplements-guide' };
-    }
-
-    function questions(track, goal, stage) {
-      var kws = kwf(track, goal);
-      var ok = track === 'women' ? { Women: 1, Both: 1 } : { Men: 1, Both: 1 };
-      var pool = DATA_QUESTIONS.filter(function (q) { return ok[q.cat]; });
-      var stq = ((STAGE_CUR[track] && STAGE_CUR[track][stage]) || {}).qs || [];
-      var cur = stq.map(function (sl) { return { slug: sl }; })
-        .concat((curOf(track, goal).qs || []).map(function (sl) { return { slug: sl }; }))
-        .concat((Q_MAP[track] && Q_MAP[track][goal]) || []);
-      var curItems = [];
-      cur.forEach(function (it) { var m = pool.filter(function (q) { return q.slug === it.slug; })[0]; if (m) curItems.push(m); });
-      var scored = pool.map(function (q) { return { q: q, c: rel(q.name + ' ' + q.kw, kws) }; })
-        .sort(function (a, b) { return b.c - a.c; }).map(function (o) { return o.q; });
-      var merged = uniqBy(curItems.concat(scored), 'slug').slice(0, 5);
-      return { list: merged.map(function (q) { return { href: '/questions/' + q.slug, label: String(q.name).replace(/\s*\u2014\s*/g, ', ') }; }), seeAll: '/ask' };
-    }
-
-    function articles(track, goal, stage) {
-      var kws = kwf(track, goal);
-      var lead = (((STAGE_CUR[track] && STAGE_CUR[track][stage]) || {}).arts || []).concat(curOf(track, goal).arts || []);
-      if (track === 'women') {
-        var bySw = {}; DATA_WOMEN_ART.forEach(function (a) { bySw[a.slug] = a; });
-        function wh(a) { return a.href || ('/womens-articles/' + a.slug); }
-        var wlist = [], wseen = {};
-        function addW(a) { var h = wh(a); if (a && !wseen[h] && wlist.length < 5) { wseen[h] = 1; wlist.push({ href: h, label: a.name }); } }
-        lead.forEach(function (sl) { if (bySw[sl]) addW(bySw[sl]); });
-        /* the women's library pins testosterone in women where it genuinely belongs */
-        DATA_WOMEN_ART.forEach(function (a) { if (a.pin && a.pin.indexOf(goal) !== -1) addW(a); });
-        DATA_WOMEN_ART.map(function (a) { return { a: a, c: rel(a.name + ' ' + a.kw, kws) }; })
-          .sort(function (x, y) { return y.c - x.c; }).forEach(function (o) { addW(o.a); });
-        return { list: wlist, seeAll: '/womens-hormone-health' };
-      }
-      var poolM = DATA_MEN_ART.filter(function (a) { return !a.exclude; });
-      var bySm = {}; poolM.forEach(function (a) { bySm[a.slug] = a; });
-      var mlist = [], mseen = {};
-      function addM(a) { if (a && !mseen[a.slug] && mlist.length < 5) { mseen[a.slug] = 1; mlist.push({ href: '/' + a.slug, label: a.title }); } }
-      lead.forEach(function (sl) { addM(bySm[sl]); });
-      poolM.map(function (a) { return { a: a, c: rel(a.title + ' ' + a.kw, kws) - (a.disr ? 1 : 0) }; })
-        .sort(function (x, y) { return y.c - x.c; }).forEach(function (o) { addM(o.a); });
-      return { list: mlist, seeAll: '/resources' };
-    }
-
-    function tools(track, goal, stage) {
-      var pool = DATA_TOOLS.filter(function (t) { return t.track === track || t.track === 'both'; });
-      var scored = pool.map(function (t) {
-        return { t: t, c: (t.goals.indexOf(goal) !== -1 ? 2 : 0) + (t.track === track ? 1 : 0) + (t.boost || 0) };
-      }).sort(function (a, b) { return b.c - a.c; });
-      var list = scored.slice(0, 4).map(function (o) { return { name: o.t.name, blurb: o.t.blurb, href: '/' + o.t.slug }; });
-      /* the 3rd question finally matters: a stage-specific tool leads the plan */
-      var pri = (PRIMARY_MAP[track] && PRIMARY_MAP[track][stage]) || null;
-      if (pri) {
-        var hit = null;
-        for (var i = 0; i < pool.length; i++) { if ('/' + pool[i].slug === pri) { hit = pool[i]; break; } }
-        if (hit) {
-          list = list.filter(function (o) { return o.href !== pri; });
-          list.unshift({ name: hit.name, blurb: hit.blurb, href: '/' + hit.slug });
-          list = list.slice(0, 4);
-        }
-      }
-      return { primary: list[0], list: list };
-    }
-
-    function auditLinks() {
-      var fSlugs = {}, qSlugs = {}, sSlugs = {}, waSlugs = {}, maSlugs = {}, tSlugs = {};
-      DATA_FOODS.forEach(function (x) { fSlugs[x.slug] = 1; });
-      DATA_QUESTIONS.forEach(function (x) { qSlugs[x.slug] = 1; });
-      DATA_SUPPS.forEach(function (x) { sSlugs[x.slug] = 1; });
-      DATA_WOMEN_ART.forEach(function (x) { waSlugs[x.slug] = 1; });
-      DATA_MEN_ART.forEach(function (x) { maSlugs[x.slug] = 1; });
-      DATA_TOOLS.forEach(function (x) { tSlugs[x.slug] = 1; });
-      var bad = [];
-      function chkFoods(href){ var s=href.replace('/foods/',''); if(href.indexOf('/foods/')===0 && !fSlugs[s]) bad.push('food '+href); }
-      function chkSupp(href){ var s=href.replace('/supplements/',''); if(!sSlugs[s]) bad.push('supp '+href); }
-      function chkQ(href){ var s=href.replace('/questions/',''); if(!qSlugs[s]) bad.push('question '+href); }
-      var stages=['starting','normal_but_off','have_bloods'];
-      Object.keys(GOALS).forEach(function(track){ GOALS[track].forEach(function(goal){ stages.forEach(function(stage){
-        var p=buildPlan({track:track,goal:goal,stage:stage,ageBand:'40s'});
-        p.foods.boosters.concat(p.foods.limits).forEach(function(f){chkFoods(f.href);});
-        p.supplements.forEach(function(s){chkSupp(s.info);});
-        p.questions.forEach(function(q){chkQ(q.href);});
-        // lever question links
-        p.levers.forEach(function(l){ if(l.link && l.link.indexOf('/questions/')===0){ var s=l.link.replace('/questions/',''); if(!qSlugs[s]) bad.push('lever '+l.link+' ('+track+'/'+goal+')'); } });
-        // articles
-        p.articles.forEach(function(a){
-          if(track==='women'){ var s=a.href.replace('/womens-articles/',''); if(!waSlugs[s]) bad.push('w-article '+a.href); }
-          else { var s2=a.href.replace('/',''); if(!maSlugs[s2]) bad.push('m-article '+a.href); }
-        });
-        // tools
-        p.tools.forEach(function(t){ var s=t.href.replace('/',''); if(!tSlugs[s]) bad.push('tool '+t.href); });
-      });});});
-      return { bad: bad, ok: bad.length===0 };
-    }
-
-    return { foods: foods, supps: supps, questions: questions, articles: articles, tools: tools, auditLinks: auditLinks };
-  })();
-
-  /* ---- Pagrindine: buildPlan -------------------------------------------- */
   function buildPlan(input, opts) {
-    opts = opts || {};
-    var p = normalise(input);
-    var steps = selectSteps(p.track, p.goal, opts.weekIndex);
-    var NXfoods = NX.foods(p.track, p.goal);
-    var NXsupps = NX.supps(p.track, p.goal);
-    var NXq = NX.questions(p.track, p.goal, p.stage);
-    var NXa = NX.articles(p.track, p.goal, p.stage);
-    var NXt = NX.tools(p.track, p.goal, p.stage);
-
+    var p = normalise(input), life = lifeOf(p), wi = (opts && typeof opts.weekIndex === 'number' && opts.weekIndex >= 0) ? opts.weekIndex : 0;
+    var st = steps(p, life), ll = levers(p, life), te = test(p, life), tl = tools(p, life), fl = flags(p, life);
+    var used = {};
+    ll.forEach(function (l) { used[l.link] = 1; }); te.links.forEach(function (l) { used[l.href] = 1; });
+    var seen = {}, sources = [];
+    ll.map(function (l) { return l.src; }).concat([te.src, fl.src]).forEach(function (a) { a.forEach(function (s) { if (!seen[s.id]) { seen[s.id] = 1; sources.push(s); } }); });
     return {
-      meta: {
-        track: p.track,
-        goal: p.goal,
-        goalLabel: GOAL_LABEL[p.track][p.goal],
-        stage: p.stage,
-        ageBand: p.ageBand,
-        version: VERSION
-      },
-      mirror: buildMirror(p),
-      readiness: estimateReadiness(p),               // pasirinktinai rodyti
-      levers: reorderLevers(pick(LEVER_MAP, p.track, p.goal).map(function (l) {
-        return (p.stage === 'have_bloods' && l.kind === 'test') ? BLOODS_LEVER[p.track] : l;
-      }), p.stage),
-      foods: NXfoods,
-      tool: NXt.primary,
-      tools: NXt.list,
-      supplements: NXsupps.list,
-      supplementsSkip: NXsupps.skip,
-      supplementsSeeAll: NXsupps.seeAll,
-      stageCard: (STAGE_CARD[p.track] && STAGE_CARD[p.track][p.stage]) || null,
-      safety: SAFETY[p.goal] || null,
-      questions: NXq.list,
-      questionsSeeAll: NXq.seeAll,
-      articles: NXa.list,
-      articlesSeeAll: NXa.seeAll,
-      thisWeek: steps.thisWeek,
-      weeklySteps: steps.all
-      // 30-dienu kelias SAMONINGAI ne cia - puslapio sablonas (iliustracija).
+      meta: { track: p.track, goal: p.goal, goalLabel: GOAL_LABEL[p.track][p.goal], stage: p.stage, stageLabel: STAGE_LABEL[p.track][p.stage],
+              ageBand: p.ageBand, ageLabel: p.ageBand ? AGE_LABEL[p.ageBand] : '', periods: p.periods, periodLabel: p.periods ? PERIOD_LABEL[p.periods] : '', impact: p.impact, life: life, version: VERSION },
+      mirror: mirror(p, life), flags: fl, levers: ll, test: te, foods: foods(p, life), supplements: supps(p, life), tools: tl, tool: tl[0],
+      reading: reading(p, life, used), check: CHECK[p.track][p.goal], sources: sources,
+      weeklySteps: st, thisWeek: st[wi % st.length]
     };
   }
 
-  /* ---- Self-test (paleisti konsoleje verifikacijai) --------------------- */
+  function allProfiles(fn) {
+    Object.keys(GOALS).forEach(function (t) { GOALS[t].forEach(function (g) { AGES.forEach(function (a) { STAGES.forEach(function (s) {
+      (t === 'women' ? [null].concat(PERIODS) : [null]).forEach(function (pe) { [null].concat(IMPACTS).forEach(function (im) { fn({ track: t, goal: g, ageBand: a, stage: s, periods: pe, impact: im }); }); });
+    }); }); }); });
+  }
   function selfTest() {
-    var problems = [], total = 0;
-    var stages = ['starting', 'normal_but_off', 'have_bloods'];
-    Object.keys(GOALS).forEach(function (track) {
-      GOALS[track].forEach(function (goal) {
-        stages.forEach(function (stage) {
-          total++;
-          var plan = buildPlan({ track: track, goal: goal, stage: stage, ageBand: '40s' });
-          if (!plan.mirror.headline) problems.push(track + '/' + goal + '/' + stage + ': no headline');
-          if (plan.levers.length !== 3) problems.push(track + '/' + goal + '/' + stage + ': levers != 3');
-          if (plan.foods.boosters.length < 3) problems.push(track + '/' + goal + '/' + stage + ': boosters < 3');
-          if (!plan.tool.href) problems.push(track + '/' + goal + '/' + stage + ': no tool');
-          if (plan.supplements.length < 1) problems.push(track + '/' + goal + '/' + stage + ': no supps');
-          if (plan.questions.length < 1) problems.push(track + '/' + goal + '/' + stage + ': no questions');
-          if (plan.articles.length < 1) problems.push(track + '/' + goal + '/' + stage + ': no articles');
-          if (plan.tools.length < 1) problems.push(track + '/' + goal + '/' + stage + ': no tools');
-          if (!plan.thisWeek) problems.push(track + '/' + goal + '/' + stage + ': no weekly step');
-        });
-      });
+    var bad = [], n = 0;
+    allProfiles(function (x) {
+      n++; var k = [x.track, x.goal, x.ageBand, x.stage, x.periods, x.impact].join('/');
+      try {
+        var p = buildPlan(x, { weekIndex: 0 });
+        if (!p.mirror.headline || !p.mirror.sub) bad.push(k + ': headline');
+        if (p.levers.length !== 3) bad.push(k + ': priorities');
+        if (p.weeklySteps.length !== 15 || !p.thisWeek) bad.push(k + ': steps');
+        if (p.flags.soon.length < 2 || !p.flags.now.length) bad.push(k + ': flags');
+        if (p.foods.boosters.length !== 6 || p.foods.limits.length !== 3) bad.push(k + ': foods');
+        if (p.tools.length < 2) bad.push(k + ': tools');
+        if (p.reading.length < 2) bad.push(k + ': reading ' + p.reading.length);
+        if (!p.test.body || p.test.ask.length !== 3) bad.push(k + ': test');
+        if (!p.supplements.list.length && !p.supplements.note) bad.push(k + ': supplements');
+        if (!p.sources.length) bad.push(k + ': sources');
+        if (JSON.stringify(p).indexOf('undefined') !== -1) bad.push(k + ': undefined');
+      } catch (e) { bad.push(k + ': ' + e.message); }
     });
-    // krastutiniai atvejai
-    [{}, { track: 'x' }, { track: 'women', goal: 'energy' }, { track: 'men', goal: 'flushes' }].forEach(function (bad) {
-      total++;
-      try { buildPlan(bad); } catch (e) { problems.push('threw on ' + JSON.stringify(bad)); }
-    });
-    return { total: total, passed: total - problems.length, failed: problems.length, problems: problems };
+    [{}, { track: 'x' }, { track: 'men', goal: 'flushes' }, null].forEach(function (x) { n++; try { buildPlan(x); } catch (e) { bad.push('threw on ' + JSON.stringify(x)); } });
+    return { total: n, passed: n - bad.length, failed: bad.length, problems: bad.slice(0, 40) };
   }
 
-  /* ---- Eksportas -------------------------------------------------------- */
-  var HormonePlan = {
-    VERSION: VERSION,
-    GOALS: GOALS,
-    GOAL_LABEL: GOAL_LABEL,
-    buildPlan: buildPlan,
-    estimateReadiness: estimateReadiness,
-    selectFoods: selectFoods,
-    selfTest: selfTest,
-    pickRecipes: pickRecipes,
-    NX: NX,
-    _cur: { CUR: CUR, STAGE_CUR: STAGE_CUR, STAGE_CARD: STAGE_CARD },
-    _data: { FOODS: DATA_FOODS, QUESTIONS: DATA_QUESTIONS, SUPPS: DATA_SUPPS, MEN_ART: DATA_MEN_ART, WOMEN_ART: DATA_WOMEN_ART, TOOLS: DATA_TOOLS },
-    _maps: {
-      MIRROR: MIRROR, STAGE_LEAD: STAGE_LEAD, AGE_NOTE: AGE_NOTE,
-      LEVER_MAP: LEVER_MAP, FOODS: FOODS, TOOL_MAP: TOOL_MAP, TOOL_DETAILS: TOOL_DETAILS,
-      SUPP_MAP: SUPP_MAP, Q_MAP: Q_MAP, STEP_LIST: STEP_LIST
-    }
-  };
-
+  var HormonePlan = { VERSION: VERSION, GOALS: GOALS, GOAL_LABEL: GOAL_LABEL, AGE_LABEL: AGE_LABEL, PERIOD_LABEL: PERIOD_LABEL, STAGES: STAGES, STAGE_LABEL: STAGE_LABEL,
+    buildPlan: buildPlan, normalise: normalise, lifeOf: lifeOf, pickRecipes: pickRecipes, selfTest: selfTest, allProfiles: allProfiles };
   if (typeof module !== 'undefined' && module.exports) module.exports = HormonePlan;
   root.HormonePlan = HormonePlan;
-
 })(typeof window !== 'undefined' ? window : this);
-
-/* ============================================================================
- * NAUDOJIMO PAVYZDYS (atitinka rezultatu mockup'a):
- *
- *   var plan = HormonePlan.buildPlan({
- *     track: 'men', ageBand: '40s', goal: 'energy', stage: 'normal_but_off'
- *   });
- *
- *   plan.mirror.headline   -> "Tired by mid-afternoon, even after a full night's sleep?"
- *   plan.levers[0].title   -> "Confirm the real number"  (test pakeltas del normal_but_off)
- *   plan.foods.boosters    -> [Oily fish, Eggs, Leafy greens, Lean red meat, Avocado]
- *   plan.tool.name         -> "Free Testosterone Test"
- *   plan.supplements       -> [Vitamin D3+K2 (works), Magnesium (works), Ashwagandha (some)]
- *   plan.questions         -> 3 x /questions/*
- *   plan.thisWeek          -> "Set a fixed wake-up time, even at weekends, for one week."
- *
- * Verifikacija: HormonePlan.selfTest()  ->  { passed, failed, problems: [] }
- * ==========================================================================*/
